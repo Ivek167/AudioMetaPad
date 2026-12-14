@@ -161,12 +161,23 @@ function syncFormWithSelection() {
     preview.textContent = "No Cover";
   }
 
+    let techBar = document.getElementById("tech-bar");
+  if (!techBar) {
+    techBar = document.createElement("div");
+    techBar.id = "tech-bar";
+    techBar.className = "tech-bar";
+    const playerBar = document.querySelector(".player-bar");
+    if (playerBar && playerBar.parentNode) {
+      playerBar.parentNode.insertBefore(techBar, playerBar);
+    }
+  }
+
   const t = items[0];
   const chText = t.channels === 1 ? "1 (Mono)" : t.channels === 2 ? "2 (Stereo)" : t.channels ? `${t.channels} ch` : "-";
   const bitText = t.bit_depth ? `${t.bit_depth}-bit` : "-";
   const srText = t.sample_rate ? `${t.sample_rate} Hz` : "-";
   const brText = t.bitrate ? `${t.bitrate} kbps` : "-";
-  $("tech-bar").innerHTML = `
+  techBar.innerHTML = `
     <span><strong>Format:</strong> ${t.format} (${t.codec})</span>
     <span><strong>Sample Rate:</strong> ${srText}</span>
     <span><strong>Bit Depth:</strong> ${bitText}</span>
@@ -175,6 +186,7 @@ function syncFormWithSelection() {
     <span><strong>Size:</strong> ${t.file_size_mb.toFixed(2)} MB</span>
   `;
 }
+
 function previewRename(tr: TrackMetadata, pattern: string) {
   const ext = tr.filename.split(".").pop() || "";
   const stem = pattern

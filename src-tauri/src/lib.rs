@@ -81,11 +81,19 @@ fn is_supported_audio(path: &Path) -> bool {
 }
 
 fn read_single_track(path: &Path) -> Option<TrackMetadata> {
-    let probe = Probe::open(path).ok()?;
-    let tagged_file = match probe.guess_file_type() {
-        Ok(p) => p.read().ok()?,
-        Err(_) => Probe::open(path).ok()?.read().ok()?,
-    };
+    let opts_no_props = lofty::config::ParseOptions::new().read_properties(false);
+
+    let tagged_file = Probe::open(path)
+        .ok()
+        .and_then(|p| p.guess_file_type().ok())
+        .and_then(|p| p.read().ok())
+        .or_else(|| Probe::open(path).ok().and_then(|p| p.read().ok()))
+        .or_else(|| {
+            Probe::open(path)
+                .ok()
+                .map(|p| p.options(opts_no_props))
+                .and_then(|p| p.read().ok())
+        })?;
 
     let file_type = tagged_file.file_type();
     let properties = tagged_file.properties();
