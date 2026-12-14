@@ -185,12 +185,22 @@ fn save_tracks(
             .read()
             .map_err(|e| e.to_string())?;
 
-        let tag_type = tagged_file.primary_tag_type();
-        if tagged_file.primary_tag_mut().is_none() {
+        let tag_type = if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("mp3"))
+            .unwrap_or(false)
+        {
+            lofty::tag::TagType::Id3v2
+        } else {
+            tagged_file.primary_tag_type()
+        };
+
+        if tagged_file.tag(tag_type).is_none() {
             tagged_file.insert_tag(Tag::new(tag_type));
         }
 
-        if let Some(tag) = tagged_file.primary_tag_mut() {
+        if let Some(tag) = tagged_file.tag_mut(tag_type) {
             if tr.title.is_empty() { tag.remove_title(); } else { tag.set_title(tr.title.clone()); }
             if tr.artist.is_empty() { tag.remove_artist(); } else { tag.set_artist(tr.artist.clone()); }
             if tr.album.is_empty() { tag.remove_album(); } else { tag.set_album(tr.album.clone()); }
@@ -219,7 +229,9 @@ fn save_tracks(
             if remove_cover {
                 tag.remove_picture_type(PictureType::CoverFront);
             } else if let Some(ref pic) = new_picture {
-                tag.remove_picture_type(PictureType::CoverFront);
+                while !tag.pictures().is_empty() {
+                    tag.remove_picture(0);
+                }
                 tag.push_picture(pic.clone());
             }
         }
@@ -234,11 +246,6 @@ fn save_tracks(
     }
 
     Ok(updated)
-}
-
-fn sanitize_filename(name: &str) -> String {
-    let re = Regex::new(r#"[<>:"/\\|?*]"#).unwrap();
-    re.replace_all(name, "_").trim().to_string()
 }
 
 #[tauri::command]
