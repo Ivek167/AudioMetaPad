@@ -25,10 +25,13 @@ pub struct TrackMetadata {
     pub duration_sec: u64,
     pub bitrate: u32,
     pub sample_rate: u32,
+    pub bit_depth: u8,
+    pub channels: u8,
+    pub codec: String,
+    pub file_size_mb: f64,
     pub format: String,
     pub cover_base64: Option<String>,
 }
-
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct AppConfig {
     pub last_folder: Option<String>,
@@ -66,6 +69,17 @@ fn save_config(config: AppConfig) -> Result<(), String> {
     let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| e.to_string())
 }
+fn is_supported_audio(path: &Path) -> bool {
+    let supported = [
+        "mp3", "ogg", "m4a", "m4b", "mp4", "alac", "ape", "flac", "mpc",
+        "wv", "mlp", "thd", "mka", "opus", "wav", "aif", "aiff", "dsf", "tta", "wma"
+    ];
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| supported.contains(&e.to_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
 fn read_single_track(path: &Path) -> Option<TrackMetadata> {
     let probe = Probe::open(path).ok()?;
     let tagged_file = match probe.guess_file_type() {
@@ -73,6 +87,7 @@ fn read_single_track(path: &Path) -> Option<TrackMetadata> {
         Err(_) => Probe::open(path).ok()?.read().ok()?,
     };
 
+    let file_type = tagged_file.file_type();
     let properties = tagged_file.properties();
     let tag = tagged_file
         .primary_tag()
@@ -84,6 +99,11 @@ fn read_single_track(path: &Path) -> Option<TrackMetadata> {
         .map(|e| e.to_string_lossy().to_uppercase())
         .unwrap_or_default();
 
+    let file_size_mb = fs::metadata(path)
+        .map(|m| (m.len() as f64) / (1024.0 * 1024.0))
+        .unwrap_or(0.0);
+
+    let codec_name = format!("{:?}", file_type);
     let mut meta = TrackMetadata {
         path: path.to_string_lossy().to_string(),
         filename,
@@ -98,6 +118,10 @@ fn read_single_track(path: &Path) -> Option<TrackMetadata> {
         duration_sec: properties.duration().as_secs(),
         bitrate: properties.audio_bitrate().unwrap_or(0),
         sample_rate: properties.sample_rate().unwrap_or(0),
+        bit_depth: properties.bit_depth().unwrap_or(0),
+        channels: properties.channels().unwrap_or(0),
+        codec: codec_name,
+        file_size_mb,
         format: ext,
         cover_base64: None,
     };
@@ -127,27 +151,31 @@ fn read_single_track(path: &Path) -> Option<TrackMetadata> {
 
     Some(meta)
 }
-
 #[tauri::command]
 fn scan_folder(folder_path: String, recursive: bool) -> Result<Vec<TrackMetadata>, String> {
-    let supported = [
-        "mp3", "ogg", "m4a", "m4b", "mp4", "alac", "ape", "flac", "mpc",
-        "wv", "mlp", "thd", "mka", "opus", "wav", "aif", "aiff", "dsf", "tta", "wma"
-    ];
+    scan_paths(vec![folder_path], recursive)
+}
+
+#[tauri::command]
+fn scan_paths(paths: Vec<String>, recursive: bool) -> Result<Vec<TrackMetadata>, String> {
     let mut tracks = Vec::new();
-
-    let walker = if recursive {
-        WalkDir::new(&folder_path)
-    } else {
-        WalkDir::new(&folder_path).max_depth(1)
-    };
-
-    for entry in walker.into_iter().filter_map(|e| e.ok()) {
-        let path = entry.path();
-        if path.is_file() {
-            if let Some(ext) = path.extension() {
-                let ext_lower = ext.to_string_lossy().to_lowercase();
-                if supported.contains(&ext_lower.as_str()) {
+    for p_str in paths {
+        let root = Path::new(&p_str);
+        if root.is_file() {
+            if is_supported_audio(root) {
+                if let Some(track) = read_single_track(root) {
+                    tracks.push(track);
+                }
+            }
+        } else if root.is_dir() {
+            let walker = if recursive {
+                WalkDir::new(root)
+            } else {
+                WalkDir::new(root).max_depth(1)
+            };
+            for entry in walker.into_iter().filter_map(|e| e.ok()) {
+                let path = entry.path();
+                if path.is_file() && is_supported_audio(path) {
                     if let Some(track) = read_single_track(path) {
                         tracks.push(track);
                     }
@@ -155,7 +183,6 @@ fn scan_folder(folder_path: String, recursive: bool) -> Result<Vec<TrackMetadata
             }
         }
     }
-
     tracks.sort_by(|a, b| a.filename.to_lowercase().cmp(&b.filename.to_lowercase()));
     Ok(tracks)
 }
@@ -166,7 +193,6 @@ fn save_tracks(
     remove_cover: bool,
 ) -> Result<Vec<TrackMetadata>, String> {
     let mut updated = Vec::new();
-
     let new_picture = if let Some(ref img_path) = new_cover_path {
         let bytes = fs::read(img_path).map_err(|e| format!("Cover read error: {}", e))?;
         let mime = if img_path.to_lowercase().ends_with(".png") {
@@ -174,83 +200,41 @@ fn save_tracks(
         } else {
             MimeType::Jpeg
         };
-        Some(Picture::new_unchecked(
-            PictureType::CoverFront,
-            Some(mime),
-            None,
-            bytes,
-        ))
+        Some(Picture::new_unchecked(PictureType::CoverFront, Some(mime), None, bytes))
     } else {
         None
     };
 
     for tr in tracks {
         let path = Path::new(&tr.path);
-        let mut tagged_file = Probe::open(path)
-            .map_err(|e| e.to_string())?
-            .read()
-            .map_err(|e| e.to_string())?;
-
-        let tag_type = if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("mp3") || e.eq_ignore_ascii_case("dsf"))
-            .unwrap_or(false)
-        {
+        let mut tagged_file = Probe::open(path).map_err(|e| e.to_string())?.read().map_err(|e| e.to_string())?;
+        let tag_type = if path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("mp3") || e.eq_ignore_ascii_case("dsf")).unwrap_or(false) {
             lofty::tag::TagType::Id3v2
         } else {
             tagged_file.primary_tag_type()
         };
-
         if tagged_file.tag(tag_type).is_none() {
             tagged_file.insert_tag(Tag::new(tag_type));
         }
-
         if let Some(tag) = tagged_file.tag_mut(tag_type) {
             if tr.title.is_empty() { tag.remove_title(); } else { tag.set_title(tr.title.clone()); }
             if tr.artist.is_empty() { tag.remove_artist(); } else { tag.set_artist(tr.artist.clone()); }
             if tr.album.is_empty() { tag.remove_album(); } else { tag.set_album(tr.album.clone()); }
-
-            if tr.album_artist.is_empty() {
-                tag.remove_key(&ItemKey::AlbumArtist);
-            } else {
-                tag.insert_text(ItemKey::AlbumArtist, tr.album_artist.clone());
-            }
-
-            if let Ok(y) = tr.year.trim().parse::<u32>() {
-                tag.set_year(y);
-            } else {
-                tag.remove_year();
-            }
-
-            if let Ok(t_num) = tr.track.trim().parse::<u32>() {
-                tag.set_track(t_num);
-            } else {
-                tag.remove_track();
-            }
-
+            if tr.album_artist.is_empty() { tag.remove_key(&ItemKey::AlbumArtist); } else { tag.insert_text(ItemKey::AlbumArtist, tr.album_artist.clone()); }
+            if let Ok(y) = tr.year.trim().parse::<u32>() { tag.set_year(y); } else { tag.remove_year(); }
+            if let Ok(t_num) = tr.track.trim().parse::<u32>() { tag.set_track(t_num); } else { tag.remove_track(); }
             if tr.genre.is_empty() { tag.remove_genre(); } else { tag.set_genre(tr.genre.clone()); }
             if tr.comment.is_empty() { tag.remove_comment(); } else { tag.set_comment(tr.comment.clone()); }
-
             if remove_cover {
                 tag.remove_picture_type(PictureType::CoverFront);
             } else if let Some(ref pic) = new_picture {
-                while !tag.pictures().is_empty() {
-                    tag.remove_picture(0);
-                }
+                while !tag.pictures().is_empty() { tag.remove_picture(0); }
                 tag.push_picture(pic.clone());
             }
         }
-
-        tagged_file
-            .save_to_path(path, WriteOptions::default())
-            .map_err(|e| format!("Failed saving {}: {}", tr.filename, e))?;
-
-        if let Some(reloaded) = read_single_track(path) {
-            updated.push(reloaded);
-        }
+        tagged_file.save_to_path(path, WriteOptions::default()).map_err(|e| format!("Failed saving {}: {}", tr.filename, e))?;
+        if let Some(reloaded) = read_single_track(path) { updated.push(reloaded); }
     }
-
     Ok(updated)
 }
 fn sanitize_filename(name: &str) -> String {
@@ -261,15 +245,10 @@ fn sanitize_filename(name: &str) -> String {
 #[tauri::command]
 fn rename_tracks(tracks: Vec<TrackMetadata>, pattern: String) -> Result<Vec<TrackMetadata>, String> {
     let mut results = Vec::new();
-
     for mut tr in tracks {
         let old_path = Path::new(&tr.path);
         let parent = old_path.parent().unwrap_or_else(|| Path::new(""));
-        let ext = old_path
-            .extension()
-            .map(|e| e.to_string_lossy().to_string())
-            .unwrap_or_default();
-
+        let ext = old_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
         let new_stem = pattern
             .replace("%artist%", &tr.artist)
             .replace("%title%", &tr.title)
@@ -278,29 +257,20 @@ fn rename_tracks(tracks: Vec<TrackMetadata>, pattern: String) -> Result<Vec<Trac
             .replace("%track%", &tr.track)
             .replace("%year%", &tr.year)
             .replace("%genre%", &tr.genre);
-
         let clean_stem = sanitize_filename(&new_stem);
         if clean_stem.is_empty() {
             results.push(tr);
             continue;
         }
-
-        let new_filename = if ext.is_empty() {
-            clean_stem
-        } else {
-            format!("{}.{}", clean_stem, ext)
-        };
+        let new_filename = if ext.is_empty() { clean_stem } else { format!("{}.{}", clean_stem, ext) };
         let new_path = parent.join(&new_filename);
-
         if new_path != old_path {
-            fs::rename(old_path, &new_path)
-                .map_err(|e| format!("Rename failed for {}: {}", tr.filename, e))?;
+            fs::rename(old_path, &new_path).map_err(|e| format!("Rename failed for {}: {}", tr.filename, e))?;
             tr.path = new_path.to_string_lossy().to_string();
             tr.filename = new_filename;
         }
         results.push(tr);
     }
-
     Ok(results)
 }
 
@@ -313,6 +283,7 @@ pub fn run() {
             load_config,
             save_config,
             scan_folder,
+            scan_paths,
             save_tracks,
             rename_tracks
         ])

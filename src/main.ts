@@ -1,5 +1,6 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 interface TrackMetadata {
   path: string;
@@ -15,6 +16,10 @@ interface TrackMetadata {
   duration_sec: number;
   bitrate: number;
   sample_rate: number;
+  bit_depth: number;
+  channels: number;
+  codec: string;
+  file_size_mb: number;
   format: string;
   cover_base64: string | null;
 }
@@ -155,6 +160,20 @@ function syncFormWithSelection() {
   } else {
     preview.textContent = "No Cover";
   }
+
+  const t = items[0];
+  const chText = t.channels === 1 ? "1 (Mono)" : t.channels === 2 ? "2 (Stereo)" : t.channels ? `${t.channels} ch` : "-";
+  const bitText = t.bit_depth ? `${t.bit_depth}-bit` : "-";
+  const srText = t.sample_rate ? `${t.sample_rate} Hz` : "-";
+  const brText = t.bitrate ? `${t.bitrate} kbps` : "-";
+  $("tech-bar").innerHTML = `
+    <span><strong>Format:</strong> ${t.format} (${t.codec})</span>
+    <span><strong>Sample Rate:</strong> ${srText}</span>
+    <span><strong>Bit Depth:</strong> ${bitText}</span>
+    <span><strong>Bitrate:</strong> ${brText}</span>
+    <span><strong>Channels:</strong> ${chText}</span>
+    <span><strong>Size:</strong> ${t.file_size_mb.toFixed(2)} MB</span>
+  `;
 }
 function previewRename(tr: TrackMetadata, pattern: string) {
   const ext = tr.filename.split(".").pop() || "";
@@ -208,7 +227,9 @@ function playTrack(tr: TrackMetadata) {
   const audio = $<HTMLAudioElement>("audio-player");
   audio.src = convertFileSrc(tr.path);
   audio.volume = Number($<HTMLInputElement>("vol-slider").value);
-  audio.play();
+  audio.play().catch(() => {
+    setStatus(`Built-in player does not support ${tr.format} playback (tags still work!)`);
+  });
   ($("btn-play") as HTMLButtonElement).disabled = false;
   $("btn-play").textContent = "⏸ Pause";
   $("player-info").textContent = `${tr.artist || "Unknown"} - ${tr.title || tr.filename}`;
@@ -257,7 +278,7 @@ window.addEventListener("DOMContentLoaded", () => {
       modifiedPaths.add(tr.path);
     });
     renderTable();
-    setStatus(`Applied edits to ${selectedIndices.size} track(s). Click Save to write to disk.`);
+    setStatus(`Applied edits to ${selectedIndices.size} track(s). Press Ctrl+S or Save.`);
   });
 
   $("btn-autonum").addEventListener("click", () => {
@@ -268,7 +289,6 @@ window.addEventListener("DOMContentLoaded", () => {
     });
     renderTable();
   });
-
   $("btn-pick-cover").addEventListener("click", async () => {
     const file = await open({
       multiple: false,
@@ -277,7 +297,8 @@ window.addEventListener("DOMContentLoaded", () => {
     if (file && typeof file === "string") {
       newCoverPath = file;
       removeCover = false;
-      $("cover-preview").textContent = "New Cover Selected";
+      const imgUrl = convertFileSrc(file);
+      $("cover-preview").innerHTML = `<img src="${imgUrl}" alt="cover" />`;
       selectedIndices.forEach((idx) => modifiedPaths.add(tracks[idx].path));
       updateUIButtons();
     }
@@ -313,6 +334,7 @@ window.addEventListener("DOMContentLoaded", () => {
       setStatus(`Save Error: ${err}`);
     }
   });
+
   $("inp-rename-pattern").addEventListener("input", renderRenamePreview);
   $("btn-do-rename").addEventListener("click", async () => {
     const selectedTracks = Array.from(selectedIndices).map((i) => tracks[i]);
@@ -357,7 +379,6 @@ window.addEventListener("DOMContentLoaded", () => {
     renderTable();
     setStatus(`Parsed tags for ${matched}/${selectedIndices.size} track(s).`);
   });
-
   const applyCase = (mode: "title" | "upper" | "lower") => {
     const field = $<HTMLSelectElement>("sel-batch-field").value as keyof TrackMetadata;
     selectedIndices.forEach((idx) => {
@@ -395,13 +416,8 @@ window.addEventListener("DOMContentLoaded", () => {
 
   const audio = $<HTMLAudioElement>("audio-player");
   $("btn-play").addEventListener("click", () => {
-    if (audio.paused) {
-      audio.play();
-      $("btn-play").textContent = "⏸ Pause";
-    } else {
-      audio.pause();
-      $("btn-play").textContent = "▶️ Play";
-    }
+    if (audio.paused) { audio.play(); $("btn-play").textContent = "⏸ Pause"; }
+    else { audio.pause(); $("btn-play").textContent = "▶️ Play"; }
   });
 
   audio.addEventListener("timeupdate", () => {
@@ -417,6 +433,37 @@ window.addEventListener("DOMContentLoaded", () => {
 
   $("vol-slider").addEventListener("input", (e) => {
     audio.volume = Number((e.target as HTMLInputElement).value);
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (modifiedPaths.size > 0) $("btn-save").click();
+    }
+  });
+
+  const appWin = getCurrentWebviewWindow();
+  appWin.onDragDropEvent(async (event) => {
+    if (event.payload.type === "over") $("app").classList.add("drag-over");
+    else if (event.payload.type === "leave") $("app").classList.remove("drag-over");
+    else if (event.payload.type === "drop") {
+      $("app").classList.remove("drag-over");
+      const droppedPaths = event.payload.paths;
+      if (droppedPaths && droppedPaths.length > 0) {
+        try {
+          setStatus("Loading dropped files/folders...");
+          const recursive = $<HTMLInputElement>("chk-recursive").checked;
+          const added = await invoke<TrackMetadata[]>("scan_paths", { paths: droppedPaths, recursive });
+          const existing = new Set(tracks.map((t) => t.path));
+          const uniqueAdded = added.filter((t) => !existing.has(t.path));
+          tracks = [...tracks, ...uniqueAdded];
+          renderTable();
+          setStatus(`Added ${uniqueAdded.length} track(s) via Drag & Drop.`);
+        } catch (err) {
+          setStatus(`Drop Error: ${err}`);
+        }
+      }
+    }
   });
 
   invoke<AppConfig>("load_config").then((cfg) => {
