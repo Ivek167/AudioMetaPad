@@ -66,9 +66,13 @@ fn save_config(config: AppConfig) -> Result<(), String> {
     let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| e.to_string())
 }
-
 fn read_single_track(path: &Path) -> Option<TrackMetadata> {
-    let tagged_file = Probe::open(path).ok()?.read().ok()?;
+    let probe = Probe::open(path).ok()?;
+    let tagged_file = match probe.guess_file_type() {
+        Ok(p) => p.read().ok()?,
+        Err(_) => Probe::open(path).ok()?.read().ok()?,
+    };
+
     let properties = tagged_file.properties();
     let tag = tagged_file
         .primary_tag()
@@ -126,7 +130,10 @@ fn read_single_track(path: &Path) -> Option<TrackMetadata> {
 
 #[tauri::command]
 fn scan_folder(folder_path: String, recursive: bool) -> Result<Vec<TrackMetadata>, String> {
-    let supported = ["mp3", "flac", "ogg", "m4a", "mp4", "wav", "opus", "wma"];
+    let supported = [
+        "mp3", "ogg", "m4a", "m4b", "mp4", "alac", "ape", "flac", "mpc",
+        "wv", "mlp", "thd", "mka", "opus", "wav", "aif", "aiff", "dsf", "tta", "wma"
+    ];
     let mut tracks = Vec::new();
 
     let walker = if recursive {
@@ -152,7 +159,6 @@ fn scan_folder(folder_path: String, recursive: bool) -> Result<Vec<TrackMetadata
     tracks.sort_by(|a, b| a.filename.to_lowercase().cmp(&b.filename.to_lowercase()));
     Ok(tracks)
 }
-
 #[tauri::command]
 fn save_tracks(
     tracks: Vec<TrackMetadata>,
@@ -188,7 +194,7 @@ fn save_tracks(
         let tag_type = if path
             .extension()
             .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("mp3"))
+            .map(|e| e.eq_ignore_ascii_case("mp3") || e.eq_ignore_ascii_case("dsf"))
             .unwrap_or(false)
         {
             lofty::tag::TagType::Id3v2
@@ -251,7 +257,6 @@ fn sanitize_filename(name: &str) -> String {
     let re = Regex::new(r#"[<>:"/\\|?*]"#).unwrap();
     re.replace_all(name, "_").trim().to_string()
 }
-
 
 #[tauri::command]
 fn rename_tracks(tracks: Vec<TrackMetadata>, pattern: String) -> Result<Vec<TrackMetadata>, String> {
