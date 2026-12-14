@@ -58,8 +58,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AudioMetaPad-Windows-Portable
-                    path: src-tauri/target/release/audiometapad.exe
-
+          path: src-tauri/target/release/audiometapad.exe
 
       - name: Upload Linux & macOS Bundles
         if: matrix.platform != 'windows-latest'
