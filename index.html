@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AudioMetaPad</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-container">
+      <!-- Top Toolbar -->
+      <div class="toolbar">
+        <span class="app-title">🎵 AudioMetaPad</span>
+        <button id="btn-open" class="primary">📂 Open Folder</button>
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+          <input type="checkbox" id="chk-recursive" checked /> Subfolders
+        </label>
+        <button id="btn-select-all" disabled>Select All (0)</button>
+        <button id="btn-save" class="success" disabled>💾 Save Changes (0)</button>
+        <div class="status-bar">
+          <span id="status-msg">Ready (Portable Mode)</span>
+          <button id="btn-theme">☀️ Light</button>
+        </div>
+      </div>
+
+      <!-- Main Workspace -->
+      <div class="workspace">
+        <!-- Left Side Panel -->
+        <div class="side-panel">
+          <div class="tabs">
+            <button class="tab active" data-tab="edit">Tag Editor</button>
+            <button class="tab" data-tab="rename">Rename</button>
+            <button class="tab" data-tab="parse">Tag from File</button>
+            <button class="tab" data-tab="batch">Batch Tools</button>
+          </div>
+
+          <!-- TAB 1: Tag Editor -->
+          <div id="tab-edit" class="panel-content">
+            <div class="form-group"><label>Title</label><input type="text" id="inp-title" /></div>
+            <div class="form-group"><label>Artist</label><input type="text" id="inp-artist" /></div>
+            <div class="form-group"><label>Album</label><input type="text" id="inp-album" /></div>
+            <div class="form-group"><label>Album Artist</label><input type="text" id="inp-album-artist" /></div>
+            <div class="form-row">
+              <div class="form-group"><label>Track #</label><input type="text" id="inp-track" /></div>
+              <div class="form-group"><label>Year</label><input type="text" id="inp-year" /></div>
+              <div class="form-group"><label>Genre</label><input type="text" id="inp-genre" /></div>
+            </div>
+            <div class="form-group"><label>Comment</label><input type="text" id="inp-comment" /></div>
+
+            <div class="form-group">
+              <label>Album Cover Art</label>
+              <div class="cover-box">
+                <div id="cover-preview" class="cover-preview">No Cover</div>
+                <div class="cover-actions">
+                  <button id="btn-pick-cover" disabled>🖼️ Set Image</button>
+                  <button id="btn-remove-cover" disabled>🗑️ Remove</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-row" style="margin-top:6px;">
+              <button id="btn-apply" class="primary" style="flex:1;" disabled>Apply to Selected (0)</button>
+              <button id="btn-autonum" disabled>🔢 Auto #</button>
+            </div>
+          </div>
+
+          <!-- TAB 2: Rename -->
+          <div id="tab-rename" class="panel-content" style="display:none;">
+            <div class="form-group">
+              <label>Rename Pattern (%artist%, %title%, %album%, %track%, %year%, %genre%)</label>
+              <input type="text" id="inp-rename-pattern" value="%artist% - %title%" />
+            </div>
+            <label>Live Preview (Selected Tracks):</label>
+            <div id="rename-preview" class="preview-list">Select tracks in table to preview</div>
+            <button id="btn-do-rename" class="primary" disabled>Rename Selected Files on Disk</button>
+          </div>
+
+          <!-- TAB 3: Tag from Filename -->
+          <div id="tab-parse" class="panel-content" style="display:none;">
+            <div class="form-group">
+              <label>Filename Pattern (e.g. %track% - %artist% - %title%)</label>
+              <input type="text" id="inp-parse-pattern" value="%artist% - %title%" />
+            </div>
+            <p style="font-size:11.5px;color:var(--text-muted);">
+              Extracts tags directly from filenames of selected tracks. Remember to click Save Changes afterward.
+            </p>
+            <button id="btn-do-parse" class="primary" disabled>Generate Tags from Filenames</button>
+          </div>
+
+          <!-- TAB 4: Batch Tools -->
+          <div id="tab-batch" class="panel-content" style="display:none;">
+            <div class="form-group">
+              <label>Target Field</label>
+              <select id="sel-batch-field">
+                <option value="title">Title</option>
+                <option value="artist">Artist</option>
+                <option value="album">Album</option>
+                <option value="album_artist">Album Artist</option>
+                <option value="genre">Genre</option>
+                <option value="comment">Comment</option>
+              </select>
+            </div>
+            <label>Case Conversion</label>
+            <div class="form-row">
+              <button id="btn-case-title" disabled>Title Case</button>
+              <button id="btn-case-upper" disabled>UPPER</button>
+              <button id="btn-case-lower" disabled>lower</button>
+            </div>
+            <div class="form-group" style="margin-top:8px;">
+              <label>Find Text</label>
+              <input type="text" id="inp-find" />
+            </div>
+            <div class="form-group">
+              <label>Replace With</label>
+              <input type="text" id="inp-replace" />
+            </div>
+            <button id="btn-do-replace" class="primary" disabled>Replace in Selected</button>
+          </div>
+        </div>
+
+        <!-- Right Spreadsheet Table -->
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Filename</th>
+                <th>#</th>
+                <th>Title</th>
+                <th>Artist</th>
+                <th>Album</th>
+                <th>Year</th>
+                <th>Genre</th>
+                <th>Time</th>
+                <th>Bitrate</th>
+                <th>Format</th>
+              </tr>
+            </thead>
+            <tbody id="track-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Bottom Mini Player -->
+      <div class="player-bar">
+        <audio id="audio-player"></audio>
+        <button id="btn-play" disabled>▶️ Play</button>
+        <div id="player-info" class="player-info">Double-click any track to play</div>
+        <span id="time-current">0:00</span>
+        <input type="range" id="seek-slider" class="seek-slider" min="0" max="100" value="0" />
+        <span id="time-total">0:00</span>
+        <span>🔊</span>
+        <input type="range" id="vol-slider" min="0" max="1" step="0.05" value="0.8" style="width:80px;" />
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

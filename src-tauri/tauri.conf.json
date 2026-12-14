@@ -1,0 +1,16 @@
+  "app": {
+    "windows": [
+      {
+        "title": "AudioMetaPad",
+        "width": 1280,
+        "height": 800
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      }
+    }
+  },

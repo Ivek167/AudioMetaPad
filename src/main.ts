@@ -1,0 +1,429 @@
+import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+
+interface TrackMetadata {
+  path: string;
+  filename: string;
+  title: string;
+  artist: string;
+  album: string;
+  album_artist: string;
+  year: string;
+  track: string;
+  genre: string;
+  comment: string;
+  duration_sec: number;
+  bitrate: number;
+  sample_rate: number;
+  format: string;
+  cover_base64: string | null;
+}
+
+interface AppConfig {
+  last_folder: string | null;
+  dark_mode: boolean;
+  rename_pattern: string;
+}
+
+let tracks: TrackMetadata[] = [];
+let modifiedPaths = new Set<string>();
+let selectedIndices = new Set<number>();
+let lastClickedIdx: number | null = null;
+let darkMode = true;
+let newCoverPath: string | null = null;
+let removeCover = false;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+function setStatus(msg: string) {
+  $("status-msg").textContent = msg;
+}
+
+function formatTime(sec: number) {
+  if (!sec || isNaN(sec)) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+function updateUIButtons() {
+  const selCount = selectedIndices.size;
+  const modCount = modifiedPaths.size;
+
+  $("btn-select-all").textContent = `Select All (${tracks.length})`;
+  ($("btn-select-all") as HTMLButtonElement).disabled = tracks.length === 0;
+
+  $("btn-save").textContent = `💾 Save Changes (${modCount})`;
+  ($("btn-save") as HTMLButtonElement).disabled = modCount === 0;
+
+  $("btn-apply").textContent = `Apply to Selected (${selCount})`;
+  const disableSel = selCount === 0;
+  [
+    "btn-apply", "btn-autonum", "btn-pick-cover", "btn-remove-cover",
+    "btn-do-rename", "btn-do-parse", "btn-case-title", "btn-case-upper",
+    "btn-case-lower", "btn-do-replace"
+  ].forEach((id) => {
+    ($(id) as HTMLButtonElement).disabled = disableSel;
+  });
+
+  renderRenamePreview();
+}
+
+function renderTable() {
+  const tbody = $("track-tbody");
+  tbody.innerHTML = "";
+
+  tracks.forEach((tr, idx) => {
+    const row = document.createElement("tr");
+    if (selectedIndices.has(idx)) row.classList.add("selected");
+    if (modifiedPaths.has(tr.path)) row.classList.add("modified");
+
+    row.innerHTML = `
+      <td>${tr.filename}</td>
+      <td>${tr.track}</td>
+      <td>${tr.title}</td>
+      <td>${tr.artist}</td>
+      <td>${tr.album}</td>
+      <td>${tr.year}</td>
+      <td>${tr.genre}</td>
+      <td>${formatTime(tr.duration_sec)}</td>
+      <td>${tr.bitrate ? tr.bitrate + " kbps" : ""}</td>
+      <td>${tr.format}</td>
+    `;
+
+    row.addEventListener("click", (e) => handleSelectRow(idx, e));
+    row.addEventListener("dblclick", () => playTrack(tr));
+    tbody.appendChild(row);
+  });
+
+  updateUIButtons();
+}
+function handleSelectRow(idx: number, e: MouseEvent) {
+  if (e.shiftKey && lastClickedIdx !== null) {
+    const start = Math.min(lastClickedIdx, idx);
+    const end = Math.max(lastClickedIdx, idx);
+    for (let i = start; i <= end; i++) selectedIndices.add(i);
+  } else if (e.ctrlKey || e.metaKey) {
+    if (selectedIndices.has(idx)) selectedIndices.delete(idx);
+    else selectedIndices.add(idx);
+  } else {
+    selectedIndices.clear();
+    selectedIndices.add(idx);
+  }
+  lastClickedIdx = idx;
+  syncFormWithSelection();
+  renderTable();
+}
+
+function syncFormWithSelection() {
+  newCoverPath = null;
+  removeCover = false;
+  const items = Array.from(selectedIndices).map((i) => tracks[i]).filter(Boolean);
+  if (items.length === 0) return;
+
+  const setVal = (id: string, val: string) => {
+    ($<HTMLInputElement>(id)).value = val;
+  };
+
+  if (items.length === 1) {
+    const t = items[0];
+    setVal("inp-title", t.title);
+    setVal("inp-artist", t.artist);
+    setVal("inp-album", t.album);
+    setVal("inp-album-artist", t.album_artist);
+    setVal("inp-year", t.year);
+    setVal("inp-track", t.track);
+    setVal("inp-genre", t.genre);
+    setVal("inp-comment", t.comment);
+  } else {
+    const common = (key: keyof TrackMetadata) => {
+      const first = String(items[0][key] || "");
+      return items.every((x) => String(x[key] || "") === first) ? first : "<keep>";
+    };
+    setVal("inp-title", common("title"));
+    setVal("inp-artist", common("artist"));
+    setVal("inp-album", common("album"));
+    setVal("inp-album-artist", common("album_artist"));
+    setVal("inp-year", common("year"));
+    setVal("inp-track", "<keep>");
+    setVal("inp-genre", common("genre"));
+    setVal("inp-comment", common("comment"));
+  }
+
+  const preview = $("cover-preview");
+  if (items[0].cover_base64) {
+    preview.innerHTML = `<img src="${items[0].cover_base64}" alt="cover" />`;
+  } else {
+    preview.textContent = "No Cover";
+  }
+}
+function previewRename(tr: TrackMetadata, pattern: string) {
+  const ext = tr.filename.split(".").pop() || "";
+  const stem = pattern
+    .replace(/%artist%/g, tr.artist || "Unknown Artist")
+    .replace(/%title%/g, tr.title || "Untitled")
+    .replace(/%album%/g, tr.album || "Unknown Album")
+    .replace(/%albumartist%/g, tr.album_artist || "")
+    .replace(/%track%/g, tr.track || "00")
+    .replace(/%year%/g, tr.year || "")
+    .replace(/%genre%/g, tr.genre || "")
+    .replace(/[<>:"/\\|?*]/g, "_");
+  return `${stem}.${ext}`;
+}
+
+function renderRenamePreview() {
+  const box = $("rename-preview");
+  const pattern = $<HTMLInputElement>("inp-rename-pattern").value;
+  const sel = Array.from(selectedIndices).map((i) => tracks[i]).filter(Boolean);
+  if (sel.length === 0) {
+    box.innerHTML = "Select tracks in table to preview";
+    return;
+  }
+  box.innerHTML = sel
+    .map(
+      (tr) =>
+        `<div class="preview-item"><div style="color:var(--text-muted)">${tr.filename}</div><div style="color:var(--success)">➔ ${previewRename(tr, pattern)}</div></div>`
+    )
+    .join("");
+}
+
+async function loadFolder(folderPath: string) {
+  try {
+    setStatus("Scanning folder...");
+    const recursive = $<HTMLInputElement>("chk-recursive").checked;
+    tracks = await invoke<TrackMetadata[]>("scan_folder", { folderPath, recursive });
+    modifiedPaths.clear();
+    selectedIndices.clear();
+    renderTable();
+    setStatus(`Loaded ${tracks.length} tracks`);
+    const renamePattern = $<HTMLInputElement>("inp-rename-pattern").value;
+    invoke("save_config", {
+      config: { last_folder: folderPath, dark_mode: darkMode, rename_pattern: renamePattern },
+    }).catch(() => {});
+  } catch (err) {
+    setStatus(`Error: ${err}`);
+  }
+}
+
+function playTrack(tr: TrackMetadata) {
+  const audio = $<HTMLAudioElement>("audio-player");
+  audio.src = convertFileSrc(tr.path);
+  audio.volume = Number($<HTMLInputElement>("vol-slider").value);
+  audio.play();
+  ($("btn-play") as HTMLButtonElement).disabled = false;
+  $("btn-play").textContent = "⏸ Pause";
+  $("player-info").textContent = `${tr.artist || "Unknown"} - ${tr.title || tr.filename}`;
+}
+window.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+      btn.classList.add("active");
+      const target = btn.getAttribute("data-tab");
+      ["edit", "rename", "parse", "batch"].forEach((id) => {
+        $(`tab-${id}`).style.display = id === target ? "flex" : "none";
+      });
+    });
+  });
+
+  $("btn-theme").addEventListener("click", () => {
+    darkMode = !darkMode;
+    $("app").classList.toggle("light-theme", !darkMode);
+    $("btn-theme").textContent = darkMode ? "☀️ Light" : "🌙 Dark";
+  });
+
+  $("btn-open").addEventListener("click", async () => {
+    const selected = await open({ directory: true, multiple: false });
+    if (selected && typeof selected === "string") loadFolder(selected);
+  });
+
+  $("btn-select-all").addEventListener("click", () => {
+    tracks.forEach((_, i) => selectedIndices.add(i));
+    syncFormWithSelection();
+    renderTable();
+  });
+
+  $("btn-apply").addEventListener("click", () => {
+    const getVal = (id: string) => $<HTMLInputElement>(id).value;
+    selectedIndices.forEach((idx) => {
+      const tr = tracks[idx];
+      if (getVal("inp-title") !== "<keep>") tr.title = getVal("inp-title");
+      if (getVal("inp-artist") !== "<keep>") tr.artist = getVal("inp-artist");
+      if (getVal("inp-album") !== "<keep>") tr.album = getVal("inp-album");
+      if (getVal("inp-album-artist") !== "<keep>") tr.album_artist = getVal("inp-album-artist");
+      if (getVal("inp-year") !== "<keep>") tr.year = getVal("inp-year");
+      if (getVal("inp-track") !== "<keep>") tr.track = getVal("inp-track");
+      if (getVal("inp-genre") !== "<keep>") tr.genre = getVal("inp-genre");
+      if (getVal("inp-comment") !== "<keep>") tr.comment = getVal("inp-comment");
+      modifiedPaths.add(tr.path);
+    });
+    renderTable();
+    setStatus(`Applied edits to ${selectedIndices.size} track(s). Click Save to write to disk.`);
+  });
+
+  $("btn-autonum").addEventListener("click", () => {
+    const sorted = Array.from(selectedIndices).sort((a, b) => a - b);
+    sorted.forEach((idx, i) => {
+      tracks[idx].track = String(i + 1).padStart(2, "0");
+      modifiedPaths.add(tracks[idx].path);
+    });
+    renderTable();
+  });
+
+  $("btn-pick-cover").addEventListener("click", async () => {
+    const file = await open({
+      multiple: false,
+      filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png"] }],
+    });
+    if (file && typeof file === "string") {
+      newCoverPath = file;
+      removeCover = false;
+      $("cover-preview").textContent = "New Cover Selected";
+      selectedIndices.forEach((idx) => modifiedPaths.add(tracks[idx].path));
+      updateUIButtons();
+    }
+  });
+
+  $("btn-remove-cover").addEventListener("click", () => {
+    removeCover = true;
+    newCoverPath = null;
+    $("cover-preview").textContent = "Removed";
+    selectedIndices.forEach((idx) => modifiedPaths.add(tracks[idx].path));
+    updateUIButtons();
+  });
+
+  $("btn-save").addEventListener("click", async () => {
+    const toSave = tracks.filter((t) => modifiedPaths.has(t.path));
+    if (toSave.length === 0) return;
+    try {
+      setStatus(`Saving ${toSave.length} file(s)...`);
+      const savedList = await invoke<TrackMetadata[]>("save_tracks", {
+        tracks: toSave,
+        newCoverPath,
+        removeCover,
+      });
+      const map = new Map(savedList.map((s) => [s.path, s]));
+      tracks = tracks.map((t) => map.get(t.path) || t);
+      modifiedPaths.clear();
+      newCoverPath = null;
+      removeCover = false;
+      syncFormWithSelection();
+      renderTable();
+      setStatus(`Successfully saved ${savedList.length} file(s)!`);
+    } catch (err) {
+      setStatus(`Save Error: ${err}`);
+    }
+  });
+  $("inp-rename-pattern").addEventListener("input", renderRenamePreview);
+  $("btn-do-rename").addEventListener("click", async () => {
+    const selectedTracks = Array.from(selectedIndices).map((i) => tracks[i]);
+    const pattern = $<HTMLInputElement>("inp-rename-pattern").value;
+    try {
+      const renamed = await invoke<TrackMetadata[]>("rename_tracks", { tracks: selectedTracks, pattern });
+      const oldToNew = new Map(selectedTracks.map((old, i) => [old.path, renamed[i]]));
+      tracks = tracks.map((t) => oldToNew.get(t.path) || t);
+      renderTable();
+      setStatus(`Renamed ${renamed.length} file(s).`);
+    } catch (err) {
+      setStatus(`Rename Error: ${err}`);
+    }
+  });
+
+  $("btn-do-parse").addEventListener("click", () => {
+    const pattern = $<HTMLInputElement>("inp-parse-pattern").value;
+    const regexStr = pattern
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/%artist%/g, "(?<artist>.+?)")
+      .replace(/%title%/g, "(?<title>.+?)")
+      .replace(/%album%/g, "(?<album>.+?)")
+      .replace(/%track%/g, "(?<track>\\d+)")
+      .replace(/%year%/g, "(?<year>\\d{4})");
+    const regex = new RegExp(`^${regexStr}$`, "i");
+    let matched = 0;
+
+    selectedIndices.forEach((idx) => {
+      const tr = tracks[idx];
+      const stem = tr.filename.replace(/\.[^/.]+$/, "");
+      const m = stem.match(regex);
+      if (m && m.groups) {
+        if (m.groups.artist) tr.artist = m.groups.artist.trim();
+        if (m.groups.title) tr.title = m.groups.title.trim();
+        if (m.groups.album) tr.album = m.groups.album.trim();
+        if (m.groups.track) tr.track = m.groups.track.padStart(2, "0");
+        if (m.groups.year) tr.year = m.groups.year;
+        modifiedPaths.add(tr.path);
+        matched++;
+      }
+    });
+    renderTable();
+    setStatus(`Parsed tags for ${matched}/${selectedIndices.size} track(s).`);
+  });
+
+  const applyCase = (mode: "title" | "upper" | "lower") => {
+    const field = $<HTMLSelectElement>("sel-batch-field").value as keyof TrackMetadata;
+    selectedIndices.forEach((idx) => {
+      const tr = tracks[idx];
+      const val = String(tr[field] || "");
+      let nextVal = val;
+      if (mode === "upper") nextVal = val.toUpperCase();
+      if (mode === "lower") nextVal = val.toLowerCase();
+      if (mode === "title") {
+        nextVal = val.replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+      }
+      (tr[field] as string) = nextVal;
+      modifiedPaths.add(tr.path);
+    });
+    renderTable();
+  };
+
+  $("btn-case-title").addEventListener("click", () => applyCase("title"));
+  $("btn-case-upper").addEventListener("click", () => applyCase("upper"));
+  $("btn-case-lower").addEventListener("click", () => applyCase("lower"));
+
+  $("btn-do-replace").addEventListener("click", () => {
+    const find = $<HTMLInputElement>("inp-find").value;
+    const replace = $<HTMLInputElement>("inp-replace").value;
+    if (!find) return;
+    const field = $<HTMLSelectElement>("sel-batch-field").value as keyof TrackMetadata;
+    selectedIndices.forEach((idx) => {
+      const tr = tracks[idx];
+      const val = String(tr[field] || "");
+      (tr[field] as string) = val.split(find).join(replace);
+      modifiedPaths.add(tr.path);
+    });
+    renderTable();
+  });
+
+  const audio = $<HTMLAudioElement>("audio-player");
+  $("btn-play").addEventListener("click", () => {
+    if (audio.paused) {
+      audio.play();
+      $("btn-play").textContent = "⏸ Pause";
+    } else {
+      audio.pause();
+      $("btn-play").textContent = "▶️ Play";
+    }
+  });
+
+  audio.addEventListener("timeupdate", () => {
+    $("time-current").textContent = formatTime(audio.currentTime);
+    $("time-total").textContent = formatTime(audio.duration);
+    $<HTMLInputElement>("seek-slider").max = String(audio.duration || 100);
+    $<HTMLInputElement>("seek-slider").value = String(audio.currentTime);
+  });
+
+  $("seek-slider").addEventListener("input", (e) => {
+    audio.currentTime = Number((e.target as HTMLInputElement).value);
+  });
+
+  $("vol-slider").addEventListener("input", (e) => {
+    audio.volume = Number((e.target as HTMLInputElement).value);
+  });
+
+  invoke<AppConfig>("load_config").then((cfg) => {
+    darkMode = cfg.dark_mode;
+    $("app").classList.toggle("light-theme", !darkMode);
+    $("btn-theme").textContent = darkMode ? "☀️ Light" : "🌙 Dark";
+    if (cfg.rename_pattern) $<HTMLInputElement>("inp-rename-pattern").value = cfg.rename_pattern;
+    if (cfg.last_folder) loadFolder(cfg.last_folder);
+  }).catch(() => {});
+});
