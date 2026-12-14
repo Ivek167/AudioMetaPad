@@ -247,6 +247,11 @@ fn save_tracks(
 
     Ok(updated)
 }
+fn sanitize_filename(name: &str) -> String {
+    let re = Regex::new(r#"[<>:"/\\|?*]"#).unwrap();
+    re.replace_all(name, "_").trim().to_string()
+}
+
 
 #[tauri::command]
 fn rename_tracks(tracks: Vec<TrackMetadata>, pattern: String) -> Result<Vec<TrackMetadata>, String> {
