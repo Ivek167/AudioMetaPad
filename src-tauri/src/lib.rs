@@ -1,3 +1,4 @@
+mod audio_preview;
 use base64::{engine::general_purpose, Engine as _};
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
@@ -449,14 +450,21 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .on_window_event(|_window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                audio_preview::cleanup_preview_file();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             load_config,
             save_config,
             scan_folder,
             scan_paths,
             save_tracks,
-            rename_tracks
+            rename_tracks,
+            audio_preview::prepare_audio_preview
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
