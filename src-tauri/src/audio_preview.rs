@@ -10,8 +10,6 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
-const MAX_PREVIEW_SECONDS: u64 = 45;
-
 pub fn get_portable_preview_path() -> PathBuf {
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(exe_dir) = exe_path.parent() {
@@ -63,17 +61,14 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
         return Err("Missing DSF data chunk".to_string());
     }
 
-    // Omjer decimacije u bitovima (npr. 2822400 / 44100 = 64 bita po PCM uzorku)
     let decimation_bits = (sample_rate / 44100).max(1) as usize;
     let out_rate = (sample_rate / (decimation_bits as u32)).max(8000);
-    let max_samples = (out_rate as u64) * MAX_PREVIEW_SECONDS;
     let total_bytes_per_ch = (sample_count / 8) as usize;
 
     let out_file = File::create(dst).map_err(|e| e.to_string())?;
     let mut writer = BufWriter::new(out_file);
     write_wav_header(&mut writer, out_rate, channels as u16, 0).map_err(|e| e.to_string())?;
 
-    // 3-stupanjski CIC integrator na punoj 2.8224 MHz bit-brzini (potpuno uklanja šum u tišini)
     let mut int1 = vec![0i64; channels];
     let mut int2 = vec![0i64; channels];
     let mut int3 = vec![0i64; channels];
@@ -81,29 +76,30 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     let mut comb2 = vec![0i64; channels];
     let mut comb3 = vec![0i64; channels];
 
-    // Normalizacijski faktor za 3. red CIC filtra: R^3
     let r3 = (decimation_bits as f64).powi(3);
     let gain = 2.1 / r3;
 
     let mut pcm_bytes_written: u32 = 0;
-    let mut out_samples_written: u64 = 0;
     let mut bit_counter = 0usize;
     let mut processed_per_ch = 0usize;
     let mut ch_bufs = vec![vec![0u8; block_size]; channels];
 
-    'outer: while processed_per_ch < total_bytes_per_ch {
+    while processed_per_ch < total_bytes_per_ch {
         for ch in 0..channels {
             if f.read_exact(&mut ch_bufs[ch]).is_err() {
-                break 'outer;
+                processed_per_ch = total_bytes_per_ch;
+                break;
             }
+        }
+        if processed_per_ch >= total_bytes_per_ch {
+            break;
         }
         let valid_bytes = (total_bytes_per_ch - processed_per_ch).min(block_size);
         for byte_idx in 0..valid_bytes {
             for bit in 0..8 {
                 for ch in 0..channels {
-                    // DSF koristi LSB-first redoslijed bitova
                     let b = ((ch_bufs[ch][byte_idx] >> bit) & 1) as i64;
-                    let x = b * 2 - 1; // -1 ili +1
+                    let x = b * 2 - 1;
                     int1[ch] = int1[ch].wrapping_add(x);
                     int2[ch] = int2[ch].wrapping_add(int1[ch]);
                     int3[ch] = int3[ch].wrapping_add(int2[ch]);
@@ -123,10 +119,6 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
                         let sample = (norm.clamp(-1.0, 1.0) * 32760.0) as i16;
                         writer.write_all(&sample.to_le_bytes()).map_err(|e| e.to_string())?;
                         pcm_bytes_written = pcm_bytes_written.saturating_add(2);
-                    }
-                    out_samples_written += 1;
-                    if out_samples_written >= max_samples {
-                        break 'outer;
                     }
                 }
             }
@@ -148,7 +140,6 @@ fn decode_ape_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     let sample_rate = info.sample_rate;
     let channels = info.channels as u16;
     let bits = info.bits_per_sample;
-    let max_bytes = sample_rate * (channels as u32) * 2 * (MAX_PREVIEW_SECONDS as u32);
 
     let out_file = File::create(dst).map_err(|e| e.to_string())?;
     let mut writer = BufWriter::new(out_file);
@@ -177,9 +168,6 @@ fn decode_ape_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
                     pcm_bytes_written = pcm_bytes_written.saturating_add(2);
                 }
             }
-        }
-        if pcm_bytes_written >= max_bytes {
-            break;
         }
     }
 
