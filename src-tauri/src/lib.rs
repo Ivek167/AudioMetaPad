@@ -1,11 +1,10 @@
 use base64::{engine::general_purpose, Engine as _};
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::id3::v2::Id3v2Tag;
 use lofty::mpeg::MpegFile;
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey, Tag, TagType};
+use lofty::tag::{Accessor, ItemKey, Tag, TagExt, TagType};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -173,6 +172,7 @@ fn read_dsf_fallback(path: &Path, filename: String, file_size_mb: f64) -> Option
         if file.seek(SeekFrom::Start(metadata_offset)).is_ok() {
             let mut id3_bytes = Vec::new();
             if file.read_to_end(&mut id3_bytes).is_ok() && id3_bytes.starts_with(b"ID3") {
+                id3_bytes.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
                 let mut cursor = Cursor::new(id3_bytes);
                 if let Ok(mpeg) = MpegFile::read_from(&mut cursor, ParseOptions::new().read_properties(false)) {
                     if let Some(id3v2) = mpeg.id3v2() {
@@ -333,32 +333,26 @@ fn save_dsf_tag(path: &Path, tr: &TrackMetadata, new_picture: &Option<Picture>, 
         file_len
     };
 
-    let mut existing_id3 = Vec::new();
+    let mut generic_tag = Tag::new(TagType::Id3v2);
     if metadata_offset > 0 && metadata_offset + 10 <= file_len {
         file.seek(SeekFrom::Start(metadata_offset)).map_err(|e| e.to_string())?;
         let mut buf = Vec::new();
         if file.read_to_end(&mut buf).is_ok() && buf.starts_with(b"ID3") {
-            existing_id3 = buf;
+            buf.extend_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+            let mut cursor = Cursor::new(buf);
+            if let Ok(mpeg) = MpegFile::read_from(&mut cursor, ParseOptions::new().read_properties(false)) {
+                if let Some(existing) = mpeg.id3v2() {
+                    generic_tag = existing.clone().into();
+                }
+            }
         }
     }
 
-    let mut cursor = Cursor::new(existing_id3);
-    let mut mpeg = MpegFile::read_from(&mut cursor, ParseOptions::new().read_properties(false))
-        .map_err(|e| e.to_string())?;
-
-    let mut generic_tag = match mpeg.id3v2() {
-        Some(existing) => existing.clone().into(),
-        None => Tag::new(TagType::Id3v2),
-    };
-
     update_tag_fields(&mut generic_tag, tr, new_picture, remove_cover);
-    let updated_id3v2: Id3v2Tag = generic_tag.into();
-    mpeg.set_id3v2(updated_id3v2);
 
-    cursor.set_position(0);
-    cursor.get_mut().clear();
-    mpeg.save_to(&mut cursor, WriteOptions::default()).map_err(|e| e.to_string())?;
-    let rendered_id3 = cursor.into_inner();
+    let mut out_cursor = Cursor::new(Vec::new());
+    generic_tag.save_to(&mut out_cursor, WriteOptions::default()).map_err(|e| e.to_string())?;
+    let rendered_id3 = out_cursor.into_inner();
 
     file.set_len(audio_end).map_err(|e| e.to_string())?;
     file.seek(SeekFrom::Start(audio_end)).map_err(|e| e.to_string())?;
