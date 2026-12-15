@@ -72,6 +72,9 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     let mut pcm_bytes_written: u32 = 0;
     let mut processed_per_ch = 0usize;
     let mut ch_bufs = vec![vec![0u8; block_size]; channels];
+    let mut lp1 = vec![0.0f32; channels];
+    let mut lp2 = vec![0.0f32; channels];
+    let alpha = 0.18f32;
 
     while processed_per_ch < total_bytes_per_ch {
         for ch in 0..channels {
@@ -87,13 +90,22 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
         let mut i = 0;
         while i + decimation <= valid_bytes {
             for ch in 0..channels {
-                let mut ones: i32 = 0;
-                for b in 0..decimation {
-                    ones += ch_bufs[ch][i + b].count_ones() as i32;
+                let half = (decimation / 2).max(1);
+                for sub in 0..2 {
+                    let start = i + sub * half;
+                    let end = (start + half).min(i + decimation);
+                    if start >= end { continue; }
+                    let mut ones: i32 = 0;
+                    for b in start..end {
+                        ones += ch_bufs[ch][b].count_ones() as i32;
+                    }
+                    let bits = ((end - start) * 8) as f32;
+                    let raw = ((ones * 2) as f32 - bits) / bits;
+                    lp1[ch] += alpha * (raw - lp1[ch]);
+                    lp2[ch] += alpha * (lp1[ch] - lp2[ch]);
                 }
-                let max_bits = (decimation * 8) as i32;
-                let norm = ((ones * 2 - max_bits) as f32) / (max_bits as f32);
-                let sample = (norm.clamp(-1.0, 1.0) * 32000.0) as i16;
+                let boosted = (lp2[ch] * 2.4).clamp(-1.0, 1.0);
+                let sample = (boosted * 32760.0) as i16;
                 writer.write_all(&sample.to_le_bytes()).map_err(|e| e.to_string())?;
                 pcm_bytes_written = pcm_bytes_written.saturating_add(2);
             }
@@ -188,4 +200,3 @@ pub fn prepare_audio_preview(path: String) -> Result<String, String> {
 
     Ok(dst.to_string_lossy().to_string())
 }
-
