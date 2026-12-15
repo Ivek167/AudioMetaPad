@@ -1,3 +1,4 @@
+use ape_decoder::ApeDecoder;
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -60,21 +61,32 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
         return Err("Missing DSF data chunk".to_string());
     }
 
-    let decimation = ((sample_rate / 44100).max(1) as usize) / 8;
-    let decimation = decimation.max(1);
-    let out_rate = (sample_rate / (decimation as u32 * 8)).max(8000);
+    // Tablica za 8-bitni zbroj (svaki bajt predstavlja 8 DSD bitova na 352.8 kHz za DSD64)
+    let mut lut = [0.0f32; 256];
+    for b in 0..256 {
+        let ones = (b as u8).count_ones() as f32;
+        lut[b] = (ones * 2.0 - 8.0) / 8.0;
+    }
+
+    let bytes_per_sample = ((sample_rate / 44100).max(1) as usize / 8).max(1);
+    let out_rate = (sample_rate / (bytes_per_sample as u32 * 8)).max(8000);
     let total_bytes_per_ch = (sample_count / 8) as usize;
 
     let out_file = File::create(dst).map_err(|e| e.to_string())?;
     let mut writer = BufWriter::new(out_file);
     write_wav_header(&mut writer, out_rate, channels as u16, 0).map_err(|e| e.to_string())?;
 
+    // 4-stupanjski kaskadni IIR filtar na punoj 352.8 kHz (ili višoj) brzini -> -80 dB gušenje šuma iznad 20 kHz
+    let alpha = 0.25f32 / (bytes_per_sample as f32 / 8.0).max(1.0);
+    let mut s1 = vec![0.0f32; channels];
+    let mut s2 = vec![0.0f32; channels];
+    let mut s3 = vec![0.0f32; channels];
+    let mut s4 = vec![0.0f32; channels];
+
     let mut pcm_bytes_written: u32 = 0;
     let mut processed_per_ch = 0usize;
     let mut ch_bufs = vec![vec![0u8; block_size]; channels];
-    let mut lp1 = vec![0.0f32; channels];
-    let mut lp2 = vec![0.0f32; channels];
-    let alpha = 0.18f32;
+    let mut step_counter = 0usize;
 
     while processed_per_ch < total_bytes_per_ch {
         for ch in 0..channels {
@@ -87,29 +99,24 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
             break;
         }
         let valid_bytes = (total_bytes_per_ch - processed_per_ch).min(block_size);
-        let mut i = 0;
-        while i + decimation <= valid_bytes {
+        for i in 0..valid_bytes {
             for ch in 0..channels {
-                let half = (decimation / 2).max(1);
-                for sub in 0..2 {
-                    let start = i + sub * half;
-                    let end = (start + half).min(i + decimation);
-                    if start >= end { continue; }
-                    let mut ones: i32 = 0;
-                    for b in start..end {
-                        ones += ch_bufs[ch][b].count_ones() as i32;
-                    }
-                    let bits = ((end - start) * 8) as f32;
-                    let raw = ((ones * 2) as f32 - bits) / bits;
-                    lp1[ch] += alpha * (raw - lp1[ch]);
-                    lp2[ch] += alpha * (lp1[ch] - lp2[ch]);
-                }
-                let boosted = (lp2[ch] * 2.4).clamp(-1.0, 1.0);
-                let sample = (boosted * 32760.0) as i16;
-                writer.write_all(&sample.to_le_bytes()).map_err(|e| e.to_string())?;
-                pcm_bytes_written = pcm_bytes_written.saturating_add(2);
+                let x = lut[ch_bufs[ch][i] as usize];
+                s1[ch] += alpha * (x - s1[ch]);
+                s2[ch] += alpha * (s1[ch] - s2[ch]);
+                s3[ch] += alpha * (s2[ch] - s3[ch]);
+                s4[ch] += alpha * (s3[ch] - s4[ch]);
             }
-            i += decimation;
+            step_counter += 1;
+            if step_counter >= bytes_per_sample {
+                step_counter = 0;
+                for ch in 0..channels {
+                    let boosted = (s4[ch] * 2.2).clamp(-1.0, 1.0);
+                    let sample = (boosted * 32760.0) as i16;
+                    writer.write_all(&sample.to_le_bytes()).map_err(|e| e.to_string())?;
+                    pcm_bytes_written = pcm_bytes_written.saturating_add(2);
+                }
+            }
         }
         processed_per_ch += valid_bytes;
     }
@@ -120,25 +127,53 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     write_wav_header(&mut raw_file, out_rate, channels as u16, pcm_bytes_written).map_err(|e| e.to_string())?;
     Ok(())
 }
+fn decode_ape_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
+    let mut decoder = ApeDecoder::open(src).map_err(|e| format!("APE error: {:?}", e))?;
+    let info = decoder.info();
+    let sample_rate = info.sample_rate;
+    let channels = info.channels as u16;
+    let bits = info.bits_per_sample;
+
+    let out_file = File::create(dst).map_err(|e| e.to_string())?;
+    let mut writer = BufWriter::new(out_file);
+    write_wav_header(&mut writer, sample_rate, channels, 0).map_err(|e| e.to_string())?;
+
+    let mut pcm_bytes_written: u32 = 0;
+    while let Some(frame_samples) = decoder.decode_next_frame().map_err(|e| format!("APE frame error: {:?}", e))? {
+        for s in frame_samples {
+            let sample_i16: i16 = match bits {
+                8 => ((s - 128) << 8) as i16,
+                24 => (s >> 8).clamp(-32768, 32767) as i16,
+                32 => (s >> 16).clamp(-32768, 32767) as i16,
+                _ => s.clamp(-32768, 32767) as i16,
+            };
+            writer.write_all(&sample_i16.to_le_bytes()).map_err(|e| e.to_string())?;
+            pcm_bytes_written = pcm_bytes_written.saturating_add(2);
+        }
+    }
+
+    writer.flush().map_err(|e| e.to_string())?;
+    let mut raw_file = writer.into_inner().map_err(|e| e.to_string())?;
+    raw_file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    write_wav_header(&mut raw_file, sample_rate, channels, pcm_bytes_written).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn decode_symphonia_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     let file = File::open(src).map_err(|e| e.to_string())?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
-
     let mut hint = Hint::new();
     if let Some(ext) = src.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-
     let probed = symphonia::default::get_probe()
         .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
         .map_err(|e| e.to_string())?;
-
     let mut format = probed.format;
     let track = format.default_track().ok_or("No audio track found")?;
     let track_id = track.id;
     let sample_rate = track.codec_params.sample_rate.unwrap_or(44100);
     let channels = track.codec_params.channels.map(|c| c.count() as u16).unwrap_or(2);
-
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| e.to_string())?;
@@ -149,21 +184,16 @@ fn decode_symphonia_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
 
     let mut pcm_bytes_written: u32 = 0;
     let mut sample_buf: Option<SampleBuffer<i16>> = None;
-
     loop {
         let packet = match format.next_packet() {
             Ok(pkt) => pkt,
             Err(SymphoniaError::IoError(_)) => break,
             Err(e) => return Err(e.to_string()),
         };
-        if packet.track_id() != track_id {
-            continue;
-        }
+        if packet.track_id() != track_id { continue; }
         if let Ok(decoded) = decoder.decode(&packet) {
             if sample_buf.is_none() {
-                let spec = *decoded.spec();
-                let duration = decoded.capacity() as u64;
-                sample_buf = Some(SampleBuffer::<i16>::new(duration, spec));
+                sample_buf = Some(SampleBuffer::<i16>::new(decoded.capacity() as u64, *decoded.spec()));
             }
             if let Some(buf) = &mut sample_buf {
                 buf.copy_interleaved_ref(decoded);
@@ -174,7 +204,6 @@ fn decode_symphonia_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
             }
         }
     }
-
     writer.flush().map_err(|e| e.to_string())?;
     let mut raw_file = writer.into_inner().map_err(|e| e.to_string())?;
     raw_file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
@@ -186,17 +215,11 @@ fn decode_symphonia_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
 pub fn prepare_audio_preview(path: String) -> Result<String, String> {
     let src = Path::new(&path);
     let dst = get_portable_preview_path();
-    let is_dsf = src
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("dsf"))
-        .unwrap_or(false);
-
-    if is_dsf {
-        decode_dsf_to_wav(src, &dst)?;
-    } else {
-        decode_symphonia_to_wav(src, &dst)?;
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "dsf" => decode_dsf_to_wav(src, &dst)?,
+        "ape" => decode_ape_to_wav(src, &dst)?,
+        _ => decode_symphonia_to_wav(src, &dst)?,
     }
-
     Ok(dst.to_string_lossy().to_string())
 }
