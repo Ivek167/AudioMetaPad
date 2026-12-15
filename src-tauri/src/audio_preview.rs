@@ -10,6 +10,8 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
+const MAX_PREVIEW_SECONDS: u64 = 45;
+
 pub fn get_portable_preview_path() -> PathBuf {
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(exe_dir) = exe_path.parent() {
@@ -42,7 +44,6 @@ fn write_wav_header<W: Write>(w: &mut W, sample_rate: u32, channels: u16, data_b
     w.write_all(&data_bytes.to_le_bytes())?;
     Ok(())
 }
-
 fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     let mut f = File::open(src).map_err(|e| e.to_string())?;
     let mut header = [0u8; 80];
@@ -62,60 +63,71 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
         return Err("Missing DSF data chunk".to_string());
     }
 
-    // Tablica za 8-bitni zbroj (svaki bajt predstavlja 8 DSD bitova na 352.8 kHz za DSD64)
-    let mut lut = [0.0f32; 256];
-    for b in 0..256 {
-        let ones = (b as u8).count_ones() as f32;
-        lut[b] = (ones * 2.0 - 8.0) / 8.0;
-    }
-
-    let bytes_per_sample = ((sample_rate / 44100).max(1) as usize / 8).max(1);
-    let out_rate = (sample_rate / (bytes_per_sample as u32 * 8)).max(8000);
+    // Omjer decimacije u bitovima (npr. 2822400 / 44100 = 64 bita po PCM uzorku)
+    let decimation_bits = (sample_rate / 44100).max(1) as usize;
+    let out_rate = (sample_rate / (decimation_bits as u32)).max(8000);
+    let max_samples = (out_rate as u64) * MAX_PREVIEW_SECONDS;
     let total_bytes_per_ch = (sample_count / 8) as usize;
 
     let out_file = File::create(dst).map_err(|e| e.to_string())?;
     let mut writer = BufWriter::new(out_file);
     write_wav_header(&mut writer, out_rate, channels as u16, 0).map_err(|e| e.to_string())?;
 
-    // 4-stupanjski kaskadni IIR filtar na punoj 352.8 kHz (ili višoj) brzini -> -80 dB gušenje šuma iznad 20 kHz
-    let alpha = 0.25f32 / (bytes_per_sample as f32 / 8.0).max(1.0);
-    let mut s1 = vec![0.0f32; channels];
-    let mut s2 = vec![0.0f32; channels];
-    let mut s3 = vec![0.0f32; channels];
-    let mut s4 = vec![0.0f32; channels];
+    // 3-stupanjski CIC integrator na punoj 2.8224 MHz bit-brzini (potpuno uklanja šum u tišini)
+    let mut int1 = vec![0i64; channels];
+    let mut int2 = vec![0i64; channels];
+    let mut int3 = vec![0i64; channels];
+    let mut comb1 = vec![0i64; channels];
+    let mut comb2 = vec![0i64; channels];
+    let mut comb3 = vec![0i64; channels];
+
+    // Normalizacijski faktor za 3. red CIC filtra: R^3
+    let r3 = (decimation_bits as f64).powi(3);
+    let gain = 2.1 / r3;
 
     let mut pcm_bytes_written: u32 = 0;
+    let mut out_samples_written: u64 = 0;
+    let mut bit_counter = 0usize;
     let mut processed_per_ch = 0usize;
     let mut ch_bufs = vec![vec![0u8; block_size]; channels];
-    let mut step_counter = 0usize;
 
-    while processed_per_ch < total_bytes_per_ch {
+    'outer: while processed_per_ch < total_bytes_per_ch {
         for ch in 0..channels {
             if f.read_exact(&mut ch_bufs[ch]).is_err() {
-                processed_per_ch = total_bytes_per_ch;
-                break;
+                break 'outer;
             }
-        }
-        if processed_per_ch >= total_bytes_per_ch {
-            break;
         }
         let valid_bytes = (total_bytes_per_ch - processed_per_ch).min(block_size);
-        for i in 0..valid_bytes {
-            for ch in 0..channels {
-                let x = lut[ch_bufs[ch][i] as usize];
-                s1[ch] += alpha * (x - s1[ch]);
-                s2[ch] += alpha * (s1[ch] - s2[ch]);
-                s3[ch] += alpha * (s2[ch] - s3[ch]);
-                s4[ch] += alpha * (s3[ch] - s4[ch]);
-            }
-            step_counter += 1;
-            if step_counter >= bytes_per_sample {
-                step_counter = 0;
+        for byte_idx in 0..valid_bytes {
+            for bit in 0..8 {
                 for ch in 0..channels {
-                    let boosted = (s4[ch] * 2.2).clamp(-1.0, 1.0);
-                    let sample = (boosted * 32760.0) as i16;
-                    writer.write_all(&sample.to_le_bytes()).map_err(|e| e.to_string())?;
-                    pcm_bytes_written = pcm_bytes_written.saturating_add(2);
+                    // DSF koristi LSB-first redoslijed bitova
+                    let b = ((ch_bufs[ch][byte_idx] >> bit) & 1) as i64;
+                    let x = b * 2 - 1; // -1 ili +1
+                    int1[ch] = int1[ch].wrapping_add(x);
+                    int2[ch] = int2[ch].wrapping_add(int1[ch]);
+                    int3[ch] = int3[ch].wrapping_add(int2[ch]);
+                }
+                bit_counter += 1;
+                if bit_counter >= decimation_bits {
+                    bit_counter = 0;
+                    for ch in 0..channels {
+                        let d1 = int3[ch].wrapping_sub(comb1[ch]);
+                        comb1[ch] = int3[ch];
+                        let d2 = d1.wrapping_sub(comb2[ch]);
+                        comb2[ch] = d1;
+                        let d3 = d2.wrapping_sub(comb3[ch]);
+                        comb3[ch] = d2;
+
+                        let norm = (d3 as f64) * gain;
+                        let sample = (norm.clamp(-1.0, 1.0) * 32760.0) as i16;
+                        writer.write_all(&sample.to_le_bytes()).map_err(|e| e.to_string())?;
+                        pcm_bytes_written = pcm_bytes_written.saturating_add(2);
+                    }
+                    out_samples_written += 1;
+                    if out_samples_written >= max_samples {
+                        break 'outer;
+                    }
                 }
             }
         }
@@ -136,6 +148,7 @@ fn decode_ape_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     let sample_rate = info.sample_rate;
     let channels = info.channels as u16;
     let bits = info.bits_per_sample;
+    let max_bytes = sample_rate * (channels as u32) * 2 * (MAX_PREVIEW_SECONDS as u32);
 
     let out_file = File::create(dst).map_err(|e| e.to_string())?;
     let mut writer = BufWriter::new(out_file);
@@ -159,11 +172,14 @@ fn decode_ape_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
             }
             _ => {
                 for &b in &pcm_bytes {
-                    let s16 = (((b as i16) - 128) << 8);
+                    let s16 = ((b as i16) - 128) << 8;
                     writer.write_all(&s16.to_le_bytes()).map_err(|e| e.to_string())?;
                     pcm_bytes_written = pcm_bytes_written.saturating_add(2);
                 }
             }
+        }
+        if pcm_bytes_written >= max_bytes {
+            break;
         }
     }
 
@@ -238,4 +254,3 @@ pub fn prepare_audio_preview(path: String) -> Result<String, String> {
     }
     Ok(dst.to_string_lossy().to_string())
 }
-
