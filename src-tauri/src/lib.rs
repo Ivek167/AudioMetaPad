@@ -1,10 +1,11 @@
 use base64::{engine::general_purpose, Engine as _};
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::id3::v2::Id3v2Tag;
 use lofty::mpeg::MpegFile;
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey, Tag, TagExt, TagType};
+use lofty::tag::{Accessor, ItemKey, Tag, TagType};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -41,7 +42,6 @@ pub struct AppConfig {
     pub dark_mode: bool,
     pub rename_pattern: String,
 }
-
 fn get_portable_config_path() -> PathBuf {
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(exe_dir) = exe_path.parent() {
@@ -72,7 +72,6 @@ fn save_config(config: AppConfig) -> Result<(), String> {
     let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| e.to_string())
 }
-
 fn detect_mp4_codec(path: &Path, has_bit_depth: bool) -> String {
     if let Ok(mut f) = fs::File::open(path) {
         let mut buf = vec![0u8; 32768];
@@ -106,6 +105,7 @@ fn detect_mp4_codec(path: &Path, has_bit_depth: bool) -> String {
         "AAC".to_string()
     }
 }
+
 fn apply_tag_to_meta(t: &Tag, meta: &mut TrackMetadata) {
     meta.title = t.title().as_deref().unwrap_or("").to_string();
     meta.artist = t.artist().as_deref().unwrap_or("").to_string();
@@ -125,7 +125,6 @@ fn apply_tag_to_meta(t: &Tag, meta: &mut TrackMetadata) {
         meta.cover_base64 = Some(format!("data:{};base64,{}", mime, b64));
     }
 }
-
 fn read_dsf_fallback(path: &Path, filename: String, file_size_mb: f64) -> Option<TrackMetadata> {
     let mut file = fs::File::open(path).ok()?;
     let file_len = file.metadata().ok()?.len();
@@ -176,8 +175,9 @@ fn read_dsf_fallback(path: &Path, filename: String, file_size_mb: f64) -> Option
             if file.read_to_end(&mut id3_bytes).is_ok() && id3_bytes.starts_with(b"ID3") {
                 let mut cursor = Cursor::new(id3_bytes);
                 if let Ok(mpeg) = MpegFile::read_from(&mut cursor, ParseOptions::new().read_properties(false)) {
-                    if let Some(t) = mpeg.primary_tag().or_else(|| mpeg.first_tag()) {
-                        apply_tag_to_meta(t, &mut meta);
+                    if let Some(id3v2) = mpeg.id3v2() {
+                        let generic_tag: Tag = id3v2.clone().into();
+                        apply_tag_to_meta(&generic_tag, &mut meta);
                     }
                 }
             }
@@ -185,7 +185,6 @@ fn read_dsf_fallback(path: &Path, filename: String, file_size_mb: f64) -> Option
     }
     Some(meta)
 }
-
 fn is_supported_audio(path: &Path) -> bool {
     let supported = [
         "mp3", "ogg", "m4a", "m4b", "mp4", "alac", "ape", "flac", "mpc",
@@ -347,12 +346,14 @@ fn save_dsf_tag(path: &Path, tr: &TrackMetadata, new_picture: &Option<Picture>, 
     let mut mpeg = MpegFile::read_from(&mut cursor, ParseOptions::new().read_properties(false))
         .map_err(|e| e.to_string())?;
 
-    if mpeg.tag(TagType::Id3v2).is_none() {
-        mpeg.insert_tag(Tag::new(TagType::Id3v2));
-    }
-    if let Some(tag) = mpeg.tag_mut(TagType::Id3v2) {
-        update_tag_fields(tag, tr, new_picture, remove_cover);
-    }
+    let mut generic_tag = match mpeg.id3v2() {
+        Some(existing) => existing.clone().into(),
+        None => Tag::new(TagType::Id3v2),
+    };
+
+    update_tag_fields(&mut generic_tag, tr, new_picture, remove_cover);
+    let updated_id3v2: Id3v2Tag = generic_tag.into();
+    mpeg.set_id3v2(updated_id3v2);
 
     cursor.set_position(0);
     cursor.get_mut().clear();
@@ -369,7 +370,6 @@ fn save_dsf_tag(path: &Path, tr: &TrackMetadata, new_picture: &Option<Picture>, 
     file.write_all(&audio_end.to_le_bytes()).map_err(|e| e.to_string())?;
     Ok(())
 }
-
 #[tauri::command]
 fn save_tracks(
     tracks: Vec<TrackMetadata>,
