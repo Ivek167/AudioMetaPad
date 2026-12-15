@@ -1,10 +1,11 @@
 use base64::{engine::general_purpose, Engine as _};
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::id3::v2::Id3v2Tag;
 use lofty::mpeg::MpegFile;
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey, Tag, TagExt, TagType};
+use lofty::tag::{Accessor, ItemKey, Tag, TagType};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -350,9 +351,9 @@ fn save_dsf_tag(path: &Path, tr: &TrackMetadata, new_picture: &Option<Picture>, 
 
     update_tag_fields(&mut generic_tag, tr, new_picture, remove_cover);
 
-    let mut out_cursor = Cursor::new(Vec::new());
-    generic_tag.save_to(&mut out_cursor, WriteOptions::default()).map_err(|e| e.to_string())?;
-    let rendered_id3 = out_cursor.into_inner();
+    let id3v2_tag: Id3v2Tag = generic_tag.into();
+    let mut rendered_id3 = Vec::new();
+    id3v2_tag.dump_to(&mut rendered_id3, WriteOptions::default()).map_err(|e| e.to_string())?;
 
     file.set_len(audio_end).map_err(|e| e.to_string())?;
     file.seek(SeekFrom::Start(audio_end)).map_err(|e| e.to_string())?;
