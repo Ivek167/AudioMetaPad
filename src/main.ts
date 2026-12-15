@@ -235,17 +235,41 @@ async function loadFolder(folderPath: string) {
   }
 }
 
-function playTrack(tr: TrackMetadata) {
+async function playTrack(tr: TrackMetadata) {
   const audio = $<HTMLAudioElement>("audio-player");
-  audio.src = convertFileSrc(tr.path);
-  audio.volume = Number($<HTMLInputElement>("vol-slider").value);
-  audio.play().catch(() => {
-    setStatus(`Built-in player does not support ${tr.format} playback (tags still work!)`);
-  });
+  const ext = tr.format.toUpperCase();
+  const needsDecode = ["DSF", "ALAC", "WV", "AIFF", "AIF", "TTA", "MLP", "THD"].includes(ext) || tr.codec === "ALAC";
+
   ($("btn-play") as HTMLButtonElement).disabled = false;
-  $("btn-play").textContent = "⏸ Pause";
   $("player-info").textContent = `${tr.artist || "Unknown"} - ${tr.title || tr.filename}`;
+
+  try {
+    let playPath = tr.path;
+    if (needsDecode) {
+      setStatus(`Decoding ${tr.format} (${tr.codec}) for preview...`);
+      playPath = await invoke<string>("prepare_audio_preview", { path: tr.path });
+    }
+    const url = convertFileSrc(playPath) + (needsDecode ? `?t=${Date.now()}` : "");
+    audio.src = url;
+    audio.volume = Number($<HTMLInputElement>("vol-slider").value);
+    await audio.play();
+    $("btn-play").textContent = "⏸ Pause";
+    if (needsDecode) setStatus(`Playing ${tr.filename}`);
+  } catch {
+    try {
+      setStatus(`Decoding ${tr.format} via Symphonia...`);
+      const decodedPath = await invoke<string>("prepare_audio_preview", { path: tr.path });
+      audio.src = `${convertFileSrc(decodedPath)}?t=${Date.now()}`;
+      audio.volume = Number($<HTMLInputElement>("vol-slider").value);
+      await audio.play();
+      $("btn-play").textContent = "⏸ Pause";
+      setStatus(`Playing ${tr.filename}`);
+    } catch {
+      setStatus(`Built-in player does not support ${tr.format} playback`);
+    }
+  }
 }
+
 window.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
