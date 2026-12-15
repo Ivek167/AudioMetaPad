@@ -238,7 +238,7 @@ async function loadFolder(folderPath: string) {
 async function playTrack(tr: TrackMetadata) {
   const audio = $<HTMLAudioElement>("audio-player");
   const ext = tr.format.toUpperCase();
-  const needsDecode = ["DSF", "ALAC", "WV", "AIFF", "AIF", "TTA", "MLP", "THD"].includes(ext) || tr.codec === "ALAC";
+  const needsDecode = ["DSF", "APE", "ALAC", "WV", "AIFF", "AIF", "TTA", "MLP", "THD"].includes(ext) || tr.codec === "ALAC";
 
   ($("btn-play") as HTMLButtonElement).disabled = false;
   $("player-info").textContent = `${tr.artist || "Unknown"} - ${tr.title || tr.filename}`;
