@@ -1,6 +1,6 @@
 use ape_decoder::ApeDecoder;
 use std::fs::{self, File};
-use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::DecoderOptions;
@@ -42,6 +42,7 @@ fn write_wav_header<W: Write>(w: &mut W, sample_rate: u32, channels: u16, data_b
     w.write_all(&data_bytes.to_le_bytes())?;
     Ok(())
 }
+
 fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     let mut f = File::open(src).map_err(|e| e.to_string())?;
     let mut header = [0u8; 80];
@@ -128,7 +129,9 @@ fn decode_dsf_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 fn decode_ape_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
-    let mut decoder = ApeDecoder::open(src).map_err(|e| format!("APE error: {:?}", e))?;
+    let file = File::open(src).map_err(|e| e.to_string())?;
+    let mut decoder = ApeDecoder::new(BufReader::new(file))
+        .map_err(|e| format!("APE error: {:?}", e))?;
     let info = decoder.info();
     let sample_rate = info.sample_rate;
     let channels = info.channels as u16;
@@ -139,16 +142,28 @@ fn decode_ape_to_wav(src: &Path, dst: &Path) -> Result<(), String> {
     write_wav_header(&mut writer, sample_rate, channels, 0).map_err(|e| e.to_string())?;
 
     let mut pcm_bytes_written: u32 = 0;
-    while let Some(frame_samples) = decoder.decode_next_frame().map_err(|e| format!("APE frame error: {:?}", e))? {
-        for s in frame_samples {
-            let sample_i16: i16 = match bits {
-                8 => ((s - 128) << 8) as i16,
-                24 => (s >> 8).clamp(-32768, 32767) as i16,
-                32 => (s >> 16).clamp(-32768, 32767) as i16,
-                _ => s.clamp(-32768, 32767) as i16,
-            };
-            writer.write_all(&sample_i16.to_le_bytes()).map_err(|e| e.to_string())?;
-            pcm_bytes_written = pcm_bytes_written.saturating_add(2);
+    for frame_result in decoder.frames() {
+        let pcm_bytes = frame_result.map_err(|e| format!("APE frame error: {:?}", e))?;
+        match bits {
+            16 => {
+                writer.write_all(&pcm_bytes).map_err(|e| e.to_string())?;
+                pcm_bytes_written = pcm_bytes_written.saturating_add(pcm_bytes.len() as u32);
+            }
+            24 => {
+                for chunk in pcm_bytes.chunks_exact(3) {
+                    let s24 = ((chunk[0] as i32) | ((chunk[1] as i32) << 8) | ((chunk[2] as i32) << 16)) << 8 >> 8;
+                    let s16 = (s24 >> 8).clamp(-32768, 32767) as i16;
+                    writer.write_all(&s16.to_le_bytes()).map_err(|e| e.to_string())?;
+                    pcm_bytes_written = pcm_bytes_written.saturating_add(2);
+                }
+            }
+            _ => {
+                for &b in &pcm_bytes {
+                    let s16 = (((b as i16) - 128) << 8);
+                    writer.write_all(&s16.to_le_bytes()).map_err(|e| e.to_string())?;
+                    pcm_bytes_written = pcm_bytes_written.saturating_add(2);
+                }
+            }
         }
     }
 
@@ -223,3 +238,4 @@ pub fn prepare_audio_preview(path: String) -> Result<String, String> {
     }
     Ok(dst.to_string_lossy().to_string())
 }
+
