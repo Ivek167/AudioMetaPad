@@ -225,6 +225,79 @@ function renderRenamePreview() {
     .join("");
 }
 
+const RENAME_PRESETS_KEY = "audiometapad_rename_presets";
+const DEFAULT_PRESETS = [
+  "%track%. %title%",
+  "%track%. %artist% - %title%",
+  "%artist% - %title%"
+];
+
+function setupRenamePresets() {
+  const select = $<HTMLSelectElement>("sel-rename-preset");
+  const input = $<HTMLInputElement>("inp-rename-pattern");
+  const btnSave = $("btn-save-preset");
+  const btnDel = $("btn-del-preset");
+
+  let presets: string[] = [...DEFAULT_PRESETS];
+  try {
+    const raw = localStorage.getItem(RENAME_PRESETS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) presets = parsed;
+    } else {
+      localStorage.setItem(RENAME_PRESETS_KEY, JSON.stringify(presets));
+    }
+  } catch {}
+
+  const refreshDropdown = (activeVal?: string) => {
+    select.innerHTML = "";
+    presets.forEach((p) => {
+      const opt = document.createElement("option");
+      opt.value = p;
+      opt.textContent = p;
+      select.appendChild(opt);
+    });
+    if (activeVal && presets.includes(activeVal)) {
+      select.value = activeVal;
+    }
+  };
+
+  refreshDropdown(input.value);
+
+  select.addEventListener("change", () => {
+    input.value = select.value;
+    renderRenamePreview();
+  });
+
+  btnSave.addEventListener("click", () => {
+    const val = input.value.trim();
+    if (!val) return;
+    if (!presets.includes(val)) {
+      presets.push(val);
+      localStorage.setItem(RENAME_PRESETS_KEY, JSON.stringify(presets));
+      refreshDropdown(val);
+      setStatus(`Saved rename preset: ${val}`);
+    } else {
+      setStatus("Preset already exists.");
+    }
+  });
+
+  btnDel.addEventListener("click", () => {
+    if (presets.length <= 1) {
+      setStatus("At least one preset must remain.");
+      return;
+    }
+    const current = select.value;
+    presets = presets.filter((p) => p !== current);
+    localStorage.setItem(RENAME_PRESETS_KEY, JSON.stringify(presets));
+    refreshDropdown();
+    input.value = select.value;
+    renderRenamePreview();
+    setStatus(`Deleted preset: ${current}`);
+  });
+}
+
+
 async function loadFolder(folderPath: string) {
   try {
     setStatus("Scanning folder...");
@@ -378,7 +451,7 @@ window.addEventListener("DOMContentLoaded", () => {
       setStatus(`Save Error: ${err}`);
     }
   });
-
+  setupRenamePresets();
   $("inp-rename-pattern").addEventListener("input", renderRenamePreview);
   $("btn-do-rename").addEventListener("click", async () => {
     const selectedTracks = Array.from(selectedIndices).map((i) => tracks[i]);
