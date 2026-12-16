@@ -144,3 +144,30 @@ tr.modified td:first-child { border-left: 3px solid var(--modified); color: var(
 }
 .player-info { width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .seek-slider { flex: 1; }
+
+.preset-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.preset-bar select {
+  flex: 1;
+}
+
+.preset-bar button {
+  padding: 6px 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.tech-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 5px 14px;
+  background-color: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
