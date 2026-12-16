@@ -32,7 +32,15 @@ body {
   color: var(--text-main);
   font-size: 13px;
   overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
 }
+
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 
 .app-container { display: flex; flex-direction: column; height: 100vh; }
 
