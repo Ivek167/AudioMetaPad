@@ -2,7 +2,7 @@
   "$schema": "https://tauri.app",
   "productName": "AudioMetaPad",
   "version": "0.1.0",
-  "identifier": "com.audiometapad.app",
+  "identifier": "com.audiometapad.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
