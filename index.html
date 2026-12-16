@@ -67,13 +67,22 @@
           <!-- TAB 2: Rename -->
           <div id="tab-rename" class="panel-content" style="display:none;">
             <div class="form-group">
+              <label>Saved Presets</label>
+              <div class="preset-bar">
+                <select id="sel-rename-preset" title="Select a rename preset"></select>
+                <button id="btn-save-preset" type="button" title="Save current pattern as preset">+</button>
+                <button id="btn-del-preset" type="button" title="Delete selected preset">✕</button>
+              </div>
+            </div>
+            <div class="form-group">
               <label>Rename Pattern (%artist%, %title%, %album%, %track%, %year%, %genre%)</label>
-              <input type="text" id="inp-rename-pattern" value="%artist% - %title%" />
+              <input type="text" id="inp-rename-pattern" value="%track%. %title%" />
             </div>
             <label>Live Preview (Selected Tracks):</label>
             <div id="rename-preview" class="preview-list">Select tracks in table to preview</div>
             <button id="btn-do-rename" class="primary" disabled>Rename Selected Files on Disk</button>
           </div>
+
 
           <!-- TAB 3: Tag from Filename -->
           <div id="tab-parse" class="panel-content" style="display:none;">
