@@ -95,17 +95,24 @@ function renderTable() {
       <td>${tr.format}</td>
     `;
 
-    row.addEventListener("click", (e) => handleSelectRow(idx, e));
+      row.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return; // Reagiraj samo na lijevi klik miša
+      handleSelectRow(idx, e);
+    });
     row.addEventListener("dblclick", () => playTrack(tr));
+
     tbody.appendChild(row);
   });
 
   updateUIButtons();
 }
 function handleSelectRow(idx: number, e: MouseEvent) {
+  e.preventDefault(); // Sprječava označavanje teksta pri Shift/Ctrl kliku
+
   if (e.shiftKey && lastClickedIdx !== null) {
     const start = Math.min(lastClickedIdx, idx);
     const end = Math.max(lastClickedIdx, idx);
+    if (!e.ctrlKey && !e.metaKey) selectedIndices.clear();
     for (let i = start; i <= end; i++) selectedIndices.add(i);
   } else if (e.ctrlKey || e.metaKey) {
     if (selectedIndices.has(idx)) selectedIndices.delete(idx);
@@ -118,6 +125,7 @@ function handleSelectRow(idx: number, e: MouseEvent) {
   syncFormWithSelection();
   renderTable();
 }
+
 
 function syncFormWithSelection() {
   newCoverPath = null;
@@ -471,12 +479,42 @@ window.addEventListener("DOMContentLoaded", () => {
     audio.volume = Number((e.target as HTMLInputElement).value);
   });
 
-  window.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      window.addEventListener("keydown", (e) => {
+    const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+
+    // Ctrl + S -> Spremi promjene
+    if (isCtrlOrCmd && e.key.toLowerCase() === "s") {
       e.preventDefault();
       if (modifiedPaths.size > 0) $("btn-save").click();
     }
+
+    // Ctrl + A -> Označi sve pjesme (bez poplavljivanja GUI-ja)
+    if (isCtrlOrCmd && e.key.toLowerCase() === "a") {
+      const activeTag = document.activeElement?.tagName.toLowerCase();
+      if (activeTag === "input" || activeTag === "textarea") {
+        return; // Dopusti normalno označavanje teksta u Title/Artist poljima
+      }
+
+      e.preventDefault(); // Sprječava poplavljivanje cijelog sučelja!
+      if (tracks.length > 0) {
+        tracks.forEach((_, i) => selectedIndices.add(i));
+        syncFormWithSelection();
+        renderTable();
+      }
+    }
+
+    // Escape -> Poništi odabir pjesama
+    if (e.key === "Escape") {
+      const activeTag = document.activeElement?.tagName.toLowerCase();
+      if (activeTag !== "input" && activeTag !== "textarea" && selectedIndices.size > 0) {
+        selectedIndices.clear();
+        lastClickedIdx = null;
+        renderTable();
+      }
+    }
   });
+
+
 
   const appWin = getCurrentWebviewWindow();
   appWin.onDragDropEvent(async (event) => {
