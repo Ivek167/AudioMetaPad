@@ -393,7 +393,8 @@ async function searchMusicBrainz() {
   box.innerHTML = "Searching...";
 
   try {
-    const res = await fetch(`https://musicbrainz.org{query}&fmt=json&limit=12`, {
+    const mbSearchUrl = "https://musicbrainz.org/ws/2/release/?query=" + query + "&fmt=json&limit=12";
+    const res = await fetch(mbSearchUrl, {
       headers: { "User-Agent": "AudioMetaPad/0.1.0 (https://github.com)" }
     });
     const data = await res.json();
@@ -435,7 +436,8 @@ async function applyMusicBrainzRelease(releaseId: string) {
 
   setStatus("Fetching tracklist from MusicBrainz...");
   try {
-    const res = await fetch(`https://musicbrainz.org{releaseId}?inc=recordings+artist-credits&fmt=json`, {
+    const mbRelUrl = "https://musicbrainz.org/ws/2/release/" + releaseId + "?inc=recordings+artist-credits&fmt=json";
+    const res = await fetch(mbRelUrl, {
       headers: { "User-Agent": "AudioMetaPad/0.1.0 (https://github.com)" }
     });
     const rel = await res.json();
@@ -470,7 +472,8 @@ async function applyMusicBrainzRelease(releaseId: string) {
     if ($<HTMLInputElement>("chk-mb-cover").checked) {
       setStatus("Checking Cover Art Archive...");
       try {
-        const covRes = await fetch(`https://coverartarchive.org{releaseId}/front-500`);
+     const covUrl = "https://coverartarchive.org/release/" + releaseId + "/front-500";
+     const covRes = await fetch(covUrl);
         if (covRes.ok) {
           const buf = await covRes.arrayBuffer();
           const isPng = (covRes.headers.get("content-type") || "").includes("png");
@@ -485,7 +488,8 @@ async function applyMusicBrainzRelease(releaseId: string) {
       } catch {}
     }
 
-    syncFormWithSelection();
+    updateSelectionStyles();
+
     renderTable();
     setStatus(`Applied ${applied}/${sortedSel.length} tracks from MusicBrainz. Click Save Changes!`);
   } catch (err) {
