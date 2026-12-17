@@ -455,16 +455,24 @@ pub fn run() {
                 audio_preview::cleanup_preview_file();
             }
         })
-        .invoke_handler(tauri::generate_handler![
+                .invoke_handler(tauri::generate_handler![
             load_config,
             save_config,
             scan_folder,
             scan_paths,
             save_tracks,
             rename_tracks,
+            save_temp_cover,
             audio_preview::prepare_audio_preview
         ])
+
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
-
+#[tauri::command]
+fn save_temp_cover(bytes: Vec<u8>, is_png: bool) -> Result<String, String> {
+    let ext = if is_png { "png" } else { "jpg" };
+    let temp_path = std::env::temp_dir().join(format!("audiometapad_mb_cover.{}", ext));
+    fs::write(&temp_path, bytes).map_err(|e| e.to_string())?;
+    Ok(temp_path.to_string_lossy().to_string())
+}
