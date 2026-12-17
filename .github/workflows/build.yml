@@ -18,7 +18,7 @@ jobs:
           - platform: 'windows-latest'
             args: '--bundles nsis'
           - platform: 'macos-latest'
-            args: '--bundles dmg'
+            args: '--bundles app'
 
     runs-on: ${{ matrix.platform }}
     steps:
