@@ -32,6 +32,7 @@
             <button class="tab" data-tab="rename">Rename</button>
             <button class="tab" data-tab="parse">Tag from File</button>
             <button class="tab" data-tab="batch">Batch Tools</button>
+            <button class="tab" data-tab="online">🌐 Online</button>
           </div>
           <!-- TAB 1: Tag Editor -->
           <div id="tab-edit" class="panel-content">
@@ -132,8 +133,26 @@
             </div>
             <button id="btn-do-replace" class="primary" disabled>Replace in Selected</button>
           </div>
-        </div>
 
+          <!-- TAB 5: Online MusicBrainz -->
+          <div id="tab-online" class="panel-content" style="display:none;">
+            <div class="form-group">
+              <label>Artist</label>
+              <input type="text" id="inp-mb-artist" placeholder="e.g. Pink Floyd" autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label>Album / Release</label>
+              <input type="text" id="inp-mb-album" placeholder="e.g. The Dark Side of the Moon" autocomplete="off" />
+            </div>
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px;">
+              <input type="checkbox" id="chk-mb-cover" checked /> Also download Cover Art
+            </label>
+            <button id="btn-mb-search" class="primary" disabled>🔍 Search MusicBrainz</button>
+            <div id="mb-results" class="preview-list" style="flex:1;max-height:none;">
+              Select tracks in table, then click Search
+            </div>
+          </div>
+        </div>
         <!-- Right Spreadsheet Table -->
         <div class="table-container">
           <table>
