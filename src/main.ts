@@ -66,7 +66,7 @@ function updateUIButtons() {
   [
     "btn-apply", "btn-autonum", "btn-pick-cover", "btn-remove-cover",
     "btn-do-rename", "btn-do-parse", "btn-case-title", "btn-case-upper",
-    "btn-case-lower", "btn-do-replace", "btn-import-txt"
+    "btn-case-lower", "btn-do-replace", "btn-import-txt", "btn-mb-search"
   ].forEach((id) => {
     ($(id) as HTMLButtonElement).disabled = disableSel;
   });
@@ -171,9 +171,28 @@ function syncFormWithSelection() {
     setVal("inp-comment", common("comment"));
   }
 
+  const firstTrack = items[0];
+  const mbArtist = $<HTMLInputElement>("inp-mb-artist");
+  const mbAlbum = $<HTMLInputElement>("inp-mb-album");
+  if (firstTrack.artist || firstTrack.album) {
+    mbArtist.value = firstTrack.artist;
+    mbAlbum.value = firstTrack.album;
+  } else {
+    const parts = firstTrack.path.split(/[/\\]/);
+    const folderName = parts.length >= 2 ? parts[parts.length - 2] : "";
+    const dashSplit = folderName.split(/\s+-\s+/);
+    if (dashSplit.length >= 2) {
+      mbArtist.value = dashSplit[0].trim();
+      mbAlbum.value = dashSplit.slice(1).join(" - ").replace(/\(\d{4}\)|\[\d{4}\]/g, "").trim();
+    } else {
+      mbArtist.value = "";
+      mbAlbum.value = folderName;
+    }
+  }
+
   const preview = $("cover-preview");
-  if (items[0].cover_base64) {
-    preview.innerHTML = `<img src="${items[0].cover_base64}" alt="cover" />`;
+  if (firstTrack.cover_base64) {
+    preview.innerHTML = `<img src="${firstTrack.cover_base64}" alt="cover" />`;
   } else {
     preview.textContent = "No Cover";
   }
@@ -189,18 +208,17 @@ function syncFormWithSelection() {
     }
   }
 
-  const t = items[0];
-  const chText = t.channels === 1 ? "1 (Mono)" : t.channels === 2 ? "2 (Stereo)" : t.channels ? `${t.channels} ch` : "-";
-  const bitText = t.bit_depth ? `${t.bit_depth}-bit` : "-";
-  const srText = t.sample_rate ? `${t.sample_rate} Hz` : "-";
-  const brText = t.bitrate ? `${t.bitrate} kbps` : "-";
+  const chText = firstTrack.channels === 1 ? "1 (Mono)" : firstTrack.channels === 2 ? "2 (Stereo)" : firstTrack.channels ? `${firstTrack.channels} ch` : "-";
+  const bitText = firstTrack.bit_depth ? `${firstTrack.bit_depth}-bit` : "-";
+  const srText = firstTrack.sample_rate ? `${firstTrack.sample_rate} Hz` : "-";
+  const brText = firstTrack.bitrate ? `${firstTrack.bitrate} kbps` : "-";
   techBar.innerHTML = `
-    <span><strong>Format:</strong> ${t.format} (${t.codec})</span>
+    <span><strong>Format:</strong> ${firstTrack.format} (${firstTrack.codec})</span>
     <span><strong>Sample Rate:</strong> ${srText}</span>
     <span><strong>Bit Depth:</strong> ${bitText}</span>
     <span><strong>Bitrate:</strong> ${brText}</span>
     <span><strong>Channels:</strong> ${chText}</span>
-    <span><strong>Size:</strong> ${t.file_size_mb.toFixed(2)} MB</span>
+    <span><strong>Size:</strong> ${firstTrack.file_size_mb.toFixed(2)} MB</span>
   `;
 }
 
@@ -306,6 +324,18 @@ function setupRenamePresets() {
   });
 }
 
+function buildPatternRegex(pattern: string): RegExp {
+  const regexStr = pattern
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\s+/g, "\\s*")
+    .replace(/%artist%/g, "(?<artist>.+?)")
+    .replace(/%title%/g, "(?<title>.+?)")
+    .replace(/%album%/g, "(?<album>.+?)")
+    .replace(/%track%/g, "(?<track>\\d+)")
+    .replace(/%year%/g, "(?<year>\\d{4})");
+  return new RegExp(`^${regexStr}$`, "i");
+}
+
 function applyTxtTracklist(rawText: string) {
   const lines = rawText
     .split(/\r?\n/)
@@ -318,15 +348,7 @@ function applyTxtTracklist(rawText: string) {
   }
 
   const pattern = $<HTMLInputElement>("inp-txt-pattern").value.trim();
-  const regexStr = pattern
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/%artist%/g, "(?<artist>.+?)")
-    .replace(/%title%/g, "(?<title>.+?)")
-    .replace(/%album%/g, "(?<album>.+?)")
-    .replace(/%track%/g, "(?<track>\\d+)")
-    .replace(/%year%/g, "(?<year>\\d{4})");
-  const regex = new RegExp(`^${regexStr}$`, "i");
-
+  const regex = buildPatternRegex(pattern);
   const sortedSel = Array.from(selectedIndices).sort((a, b) => a - b);
   let matched = 0;
 
@@ -350,6 +372,125 @@ function applyTxtTracklist(rawText: string) {
   syncFormWithSelection();
   renderTable();
   setStatus(`Imported ${matched}/${sortedSel.length} tracks from .txt. Click Save Changes!`);
+}
+
+async function searchMusicBrainz() {
+  const artist = $<HTMLInputElement>("inp-mb-artist").value.trim();
+  const album = $<HTMLInputElement>("inp-mb-album").value.trim();
+  const box = $("mb-results");
+
+  if (!artist && !album) {
+    setStatus("Enter Artist or Album name first.");
+    return;
+  }
+
+  const parts: string[] = [];
+  if (artist) parts.push(`artist:"${artist}"`);
+  if (album) parts.push(`release:"${album}"`);
+  const query = encodeURIComponent(parts.join(" AND "));
+
+  setStatus("Searching MusicBrainz...");
+  box.innerHTML = "Searching...";
+
+  try {
+    const res = await fetch(`https://musicbrainz.org{query}&fmt=json&limit=12`, {
+      headers: { "User-Agent": "AudioMetaPad/0.1.0 (https://github.com)" }
+    });
+    const data = await res.json();
+    const releases = data.releases || [];
+
+    if (releases.length === 0) {
+      box.innerHTML = "No releases found. Try simpler search terms.";
+      setStatus("MusicBrainz: 0 releases found.");
+      return;
+    }
+
+    box.innerHTML = "";
+    releases.forEach((rel: any) => {
+      const relArtist = rel["artist-credit"]?.[0]?.name || artist || "Unknown";
+      const relDate = (rel.date || "").slice(0, 4);
+      const relCountry = rel.country || "";
+      const trackCount = rel["track-count"] || "?";
+
+      const item = document.createElement("div");
+      item.className = "preview-item";
+      item.style.cursor = "pointer";
+      item.innerHTML = `
+        <div style="font-weight:bold;color:var(--accent);">${rel.title}</div>
+        <div style="color:var(--text-muted);">${relArtist} ${relDate ? `(${relDate})` : ""} • ${relCountry} • ${trackCount} tracks</div>
+      `;
+      item.addEventListener("click", () => applyMusicBrainzRelease(rel.id));
+      box.appendChild(item);
+    });
+    setStatus(`Found ${releases.length} release(s). Click one to apply.`);
+  } catch (err) {
+    box.innerHTML = "Search failed. Check internet connection.";
+    setStatus(`MusicBrainz Error: ${err}`);
+  }
+}
+
+async function applyMusicBrainzRelease(releaseId: string) {
+  const sortedSel = Array.from(selectedIndices).sort((a, b) => a - b);
+  if (sortedSel.length === 0) return;
+
+  setStatus("Fetching tracklist from MusicBrainz...");
+  try {
+    const res = await fetch(`https://musicbrainz.org{releaseId}?inc=recordings+artist-credits&fmt=json`, {
+      headers: { "User-Agent": "AudioMetaPad/0.1.0 (https://github.com)" }
+    });
+    const rel = await res.json();
+
+    const albumTitle = rel.title || "";
+    const albumArtist = rel["artist-credit"]?.map((c: any) => c.name + (c.joinphrase || "")).join("") || "";
+    const year = (rel.date || "").slice(0, 4);
+
+    const mbTracks: any[] = [];
+    (rel.media || []).forEach((m: any) => {
+      (m.tracks || []).forEach((t: any) => mbTracks.push(t));
+    });
+
+    let applied = 0;
+    sortedSel.forEach((trackIdx, i) => {
+      if (i >= mbTracks.length) return;
+      const mb = mbTracks[i];
+      const tr = tracks[trackIdx];
+      const trArtist = mb["artist-credit"]?.map((c: any) => c.name + (c.joinphrase || "")).join("") || albumArtist;
+
+      if (mb.title) tr.title = mb.title;
+      if (trArtist) tr.artist = trArtist;
+      if (albumTitle) tr.album = albumTitle;
+      if (albumArtist) tr.album_artist = albumArtist;
+      if (year) tr.year = year;
+      tr.track = String(mb.position || i + 1).padStart(2, "0");
+
+      modifiedPaths.add(tr.path);
+      applied++;
+    });
+
+    if ($<HTMLInputElement>("chk-mb-cover").checked) {
+      setStatus("Checking Cover Art Archive...");
+      try {
+        const covRes = await fetch(`https://coverartarchive.org{releaseId}/front-500`);
+        if (covRes.ok) {
+          const buf = await covRes.arrayBuffer();
+          const isPng = (covRes.headers.get("content-type") || "").includes("png");
+          const savedCover = await invoke<string>("save_temp_cover", {
+            bytes: Array.from(new Uint8Array(buf)),
+            isPng
+          });
+          newCoverPath = savedCover;
+          removeCover = false;
+          $("cover-preview").innerHTML = `<img src="${convertFileSrc(savedCover)}?t=${Date.now()}" alt="cover" />`;
+        }
+      } catch {}
+    }
+
+    syncFormWithSelection();
+    renderTable();
+    setStatus(`Applied ${applied}/${sortedSel.length} tracks from MusicBrainz. Click Save Changes!`);
+  } catch (err) {
+    setStatus(`MusicBrainz Fetch Error: ${err}`);
+  }
 }
 
 async function loadFolder(folderPath: string) {
@@ -411,7 +552,7 @@ window.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
       btn.classList.add("active");
       const target = btn.getAttribute("data-tab");
-      ["edit", "rename", "parse", "batch"].forEach((id) => {
+      ["edit", "rename", "parse", "batch", "online"].forEach((id) => {
         $(`tab-${id}`).style.display = id === target ? "flex" : "none";
       });
     });
@@ -525,14 +666,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
   $("btn-do-parse").addEventListener("click", () => {
     const pattern = $<HTMLInputElement>("inp-parse-pattern").value;
-    const regexStr = pattern
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      .replace(/%artist%/g, "(?<artist>.+?)")
-      .replace(/%title%/g, "(?<title>.+?)")
-      .replace(/%album%/g, "(?<album>.+?)")
-      .replace(/%track%/g, "(?<track>\\d+)")
-      .replace(/%year%/g, "(?<year>\\d{4})");
-    const regex = new RegExp(`^${regexStr}$`, "i");
+    const regex = buildPatternRegex(pattern);
     let matched = 0;
 
     selectedIndices.forEach((idx) => {
@@ -565,6 +699,8 @@ window.addEventListener("DOMContentLoaded", () => {
     };
     picker.click();
   });
+
+  $("btn-mb-search").addEventListener("click", searchMusicBrainz);
 
   const applyCase = (mode: "title" | "upper" | "lower") => {
     const field = $<HTMLSelectElement>("sel-batch-field").value as keyof TrackMetadata;
