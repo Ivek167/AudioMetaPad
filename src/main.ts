@@ -50,6 +50,7 @@ function formatTime(sec: number) {
   const s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, "0")}`;
 }
+
 function updateUIButtons() {
   const selCount = selectedIndices.size;
   const modCount = modifiedPaths.size;
@@ -65,7 +66,7 @@ function updateUIButtons() {
   [
     "btn-apply", "btn-autonum", "btn-pick-cover", "btn-remove-cover",
     "btn-do-rename", "btn-do-parse", "btn-case-title", "btn-case-upper",
-    "btn-case-lower", "btn-do-replace"
+    "btn-case-lower", "btn-do-replace", "btn-import-txt"
   ].forEach((id) => {
     ($(id) as HTMLButtonElement).disabled = disableSel;
   });
@@ -95,8 +96,8 @@ function renderTable() {
       <td>${tr.format}</td>
     `;
 
-      row.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return; // Reagiraj samo na lijevi klik miša
+    row.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
       handleSelectRow(idx, e);
     });
     row.addEventListener("dblclick", () => playTrack(tr));
@@ -106,6 +107,7 @@ function renderTable() {
 
   updateUIButtons();
 }
+
 function updateSelectionStyles() {
   const rows = $("track-tbody").querySelectorAll("tr");
   rows.forEach((row, idx) => {
@@ -133,9 +135,6 @@ function handleSelectRow(idx: number, e: MouseEvent) {
   syncFormWithSelection();
   updateSelectionStyles();
 }
-
-
-
 
 function syncFormWithSelection() {
   newCoverPath = null;
@@ -179,7 +178,7 @@ function syncFormWithSelection() {
     preview.textContent = "No Cover";
   }
 
-    let techBar = document.getElementById("tech-bar");
+  let techBar = document.getElementById("tech-bar");
   if (!techBar) {
     techBar = document.createElement("div");
     techBar.id = "tech-bar";
@@ -307,6 +306,51 @@ function setupRenamePresets() {
   });
 }
 
+function applyTxtTracklist(rawText: string) {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  if (lines.length === 0) {
+    setStatus("The selected .txt file is empty.");
+    return;
+  }
+
+  const pattern = $<HTMLInputElement>("inp-txt-pattern").value.trim();
+  const regexStr = pattern
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/%artist%/g, "(?<artist>.+?)")
+    .replace(/%title%/g, "(?<title>.+?)")
+    .replace(/%album%/g, "(?<album>.+?)")
+    .replace(/%track%/g, "(?<track>\\d+)")
+    .replace(/%year%/g, "(?<year>\\d{4})");
+  const regex = new RegExp(`^${regexStr}$`, "i");
+
+  const sortedSel = Array.from(selectedIndices).sort((a, b) => a - b);
+  let matched = 0;
+
+  sortedSel.forEach((trackIdx, i) => {
+    if (i >= lines.length) return;
+    const line = lines[i];
+    const tr = tracks[trackIdx];
+    const m = line.match(regex);
+
+    if (m && m.groups) {
+      if (m.groups.artist) tr.artist = m.groups.artist.trim();
+      if (m.groups.title) tr.title = m.groups.title.trim();
+      if (m.groups.album) tr.album = m.groups.album.trim();
+      if (m.groups.track) tr.track = m.groups.track.padStart(2, "0");
+      if (m.groups.year) tr.year = m.groups.year;
+      modifiedPaths.add(tr.path);
+      matched++;
+    }
+  });
+
+  syncFormWithSelection();
+  renderTable();
+  setStatus(`Imported ${matched}/${sortedSel.length} tracks from .txt. Click Save Changes!`);
+}
 
 async function loadFolder(folderPath: string) {
   try {
@@ -387,7 +431,7 @@ window.addEventListener("DOMContentLoaded", () => {
   $("btn-select-all").addEventListener("click", () => {
     tracks.forEach((_, i) => selectedIndices.add(i));
     syncFormWithSelection();
-    renderTable();
+    updateSelectionStyles();
   });
 
   $("btn-apply").addEventListener("click", () => {
@@ -416,6 +460,7 @@ window.addEventListener("DOMContentLoaded", () => {
     });
     renderTable();
   });
+
   $("btn-pick-cover").addEventListener("click", async () => {
     const file = await open({
       multiple: false,
@@ -461,6 +506,7 @@ window.addEventListener("DOMContentLoaded", () => {
       setStatus(`Save Error: ${err}`);
     }
   });
+
   setupRenamePresets();
   $("inp-rename-pattern").addEventListener("input", renderRenamePreview);
   $("btn-do-rename").addEventListener("click", async () => {
@@ -506,6 +552,20 @@ window.addEventListener("DOMContentLoaded", () => {
     renderTable();
     setStatus(`Parsed tags for ${matched}/${selectedIndices.size} track(s).`);
   });
+
+  $("btn-import-txt").addEventListener("click", () => {
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = ".txt,text/plain";
+    picker.onchange = async () => {
+      const file = picker.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      applyTxtTracklist(text);
+    };
+    picker.click();
+  });
+
   const applyCase = (mode: "title" | "upper" | "lower") => {
     const field = $<HTMLSelectElement>("sel-batch-field").value as keyof TrackMetadata;
     selectedIndices.forEach((idx) => {
@@ -562,23 +622,18 @@ window.addEventListener("DOMContentLoaded", () => {
     audio.volume = Number((e.target as HTMLInputElement).value);
   });
 
-      window.addEventListener("keydown", (e) => {
+  window.addEventListener("keydown", (e) => {
     const isCtrlOrCmd = e.ctrlKey || e.metaKey;
 
-    // Ctrl + S -> Spremi promjene
     if (isCtrlOrCmd && e.key.toLowerCase() === "s") {
       e.preventDefault();
       if (modifiedPaths.size > 0) $("btn-save").click();
     }
 
-    // Ctrl + A -> Označi sve pjesme (bez poplavljivanja GUI-ja)
     if (isCtrlOrCmd && e.key.toLowerCase() === "a") {
       const activeTag = document.activeElement?.tagName.toLowerCase();
-      if (activeTag === "input" || activeTag === "textarea") {
-        return; // Dopusti normalno označavanje teksta u Title/Artist poljima
-      }
-
-      e.preventDefault(); // Sprječava poplavljivanje cijelog sučelja!
+      if (activeTag === "input" || activeTag === "textarea") return;
+      e.preventDefault();
       if (tracks.length > 0) {
         tracks.forEach((_, i) => selectedIndices.add(i));
         syncFormWithSelection();
@@ -586,18 +641,15 @@ window.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    // Escape -> Poništi odabir pjesama
     if (e.key === "Escape") {
       const activeTag = document.activeElement?.tagName.toLowerCase();
       if (activeTag !== "input" && activeTag !== "textarea" && selectedIndices.size > 0) {
         selectedIndices.clear();
         lastClickedIdx = null;
-        renderTable();
+        updateSelectionStyles();
       }
     }
   });
-
-
 
   const appWin = getCurrentWebviewWindow();
   appWin.onDragDropEvent(async (event) => {
