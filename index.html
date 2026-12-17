@@ -33,19 +33,18 @@
             <button class="tab" data-tab="parse">Tag from File</button>
             <button class="tab" data-tab="batch">Batch Tools</button>
           </div>
-
           <!-- TAB 1: Tag Editor -->
           <div id="tab-edit" class="panel-content">
-            <div class="form-group"><label>Title</label><input type="text" id="inp-title" /></div>
-            <div class="form-group"><label>Artist</label><input type="text" id="inp-artist" /></div>
-            <div class="form-group"><label>Album</label><input type="text" id="inp-album" /></div>
-            <div class="form-group"><label>Album Artist</label><input type="text" id="inp-album-artist" /></div>
+            <div class="form-group"><label>Title</label><input type="text" id="inp-title" autocomplete="off" /></div>
+            <div class="form-group"><label>Artist</label><input type="text" id="inp-artist" autocomplete="off" /></div>
+            <div class="form-group"><label>Album</label><input type="text" id="inp-album" autocomplete="off" /></div>
+            <div class="form-group"><label>Album Artist</label><input type="text" id="inp-album-artist" autocomplete="off" /></div>
             <div class="form-row">
-              <div class="form-group"><label>Track #</label><input type="text" id="inp-track" /></div>
-              <div class="form-group"><label>Year</label><input type="text" id="inp-year" /></div>
-              <div class="form-group"><label>Genre</label><input type="text" id="inp-genre" /></div>
+              <div class="form-group"><label>Track #</label><input type="text" id="inp-track" autocomplete="off" /></div>
+              <div class="form-group"><label>Year</label><input type="text" id="inp-year" autocomplete="off" /></div>
+              <div class="form-group"><label>Genre</label><input type="text" id="inp-genre" autocomplete="off" /></div>
             </div>
-            <div class="form-group"><label>Comment</label><input type="text" id="inp-comment" /></div>
+            <div class="form-group"><label>Comment</label><input type="text" id="inp-comment" autocomplete="off" /></div>
 
             <div class="form-group">
               <label>Album Cover Art</label>
@@ -63,7 +62,6 @@
               <button id="btn-autonum" disabled>🔢 Auto #</button>
             </div>
           </div>
-
           <!-- TAB 2: Rename -->
           <div id="tab-rename" class="panel-content" style="display:none;">
             <div class="form-group">
@@ -76,26 +74,35 @@
             </div>
             <div class="form-group">
               <label>Rename Pattern (%artist%, %title%, %album%, %track%, %year%, %genre%)</label>
-              <input type="text" id="inp-rename-pattern" value="%track%. %title%" />
+              <input type="text" id="inp-rename-pattern" value="%track%. %title%" autocomplete="off" />
             </div>
             <label>Live Preview (Selected Tracks):</label>
             <div id="rename-preview" class="preview-list">Select tracks in table to preview</div>
             <button id="btn-do-rename" class="primary" disabled>Rename Selected Files on Disk</button>
           </div>
 
-
-          <!-- TAB 3: Tag from Filename -->
+          <!-- TAB 3: Tag from Filename & TXT -->
           <div id="tab-parse" class="panel-content" style="display:none;">
             <div class="form-group">
               <label>Filename Pattern (e.g. %track% - %artist% - %title%)</label>
-              <input type="text" id="inp-parse-pattern" value="%artist% - %title%" />
+              <input type="text" id="inp-parse-pattern" value="%artist% - %title%" autocomplete="off" />
             </div>
             <p style="font-size:11.5px;color:var(--text-muted);">
               Extracts tags directly from filenames of selected tracks. Remember to click Save Changes afterward.
             </p>
             <button id="btn-do-parse" class="primary" disabled>Generate Tags from Filenames</button>
-          </div>
 
+            <hr style="border:0;border-top:1px solid var(--border);margin:10px 0;" />
+
+            <div class="form-group">
+              <label>Import from .txt File (Line Pattern)</label>
+              <input type="text" id="inp-txt-pattern" value="%track%. %title%" autocomplete="off" />
+            </div>
+            <p style="font-size:11.5px;color:var(--text-muted);">
+              Applies lines from a .txt tracklist to selected tracks in order.
+            </p>
+            <button id="btn-import-txt" class="primary" disabled>📄 Import from .txt</button>
+          </div>
           <!-- TAB 4: Batch Tools -->
           <div id="tab-batch" class="panel-content" style="display:none;">
             <div class="form-group">
@@ -117,11 +124,11 @@
             </div>
             <div class="form-group" style="margin-top:8px;">
               <label>Find Text</label>
-              <input type="text" id="inp-find" />
+              <input type="text" id="inp-find" autocomplete="off" />
             </div>
             <div class="form-group">
               <label>Replace With</label>
-              <input type="text" id="inp-replace" />
+              <input type="text" id="inp-replace" autocomplete="off" />
             </div>
             <button id="btn-do-replace" class="primary" disabled>Replace in Selected</button>
           </div>
