@@ -106,8 +106,16 @@ function renderTable() {
 
   updateUIButtons();
 }
+function updateSelectionStyles() {
+  const rows = $("track-tbody").querySelectorAll("tr");
+  rows.forEach((row, idx) => {
+    row.classList.toggle("selected", selectedIndices.has(idx));
+  });
+  updateUIButtons();
+}
+
 function handleSelectRow(idx: number, e: MouseEvent) {
-  e.preventDefault(); // Sprječava označavanje teksta pri Shift/Ctrl kliku
+  e.preventDefault();
 
   if (e.shiftKey && lastClickedIdx !== null) {
     const start = Math.min(lastClickedIdx, idx);
@@ -123,8 +131,10 @@ function handleSelectRow(idx: number, e: MouseEvent) {
   }
   lastClickedIdx = idx;
   syncFormWithSelection();
-  renderTable();
+  updateSelectionStyles();
 }
+
+
 
 
 function syncFormWithSelection() {
@@ -572,7 +582,7 @@ window.addEventListener("DOMContentLoaded", () => {
       if (tracks.length > 0) {
         tracks.forEach((_, i) => selectedIndices.add(i));
         syncFormWithSelection();
-        renderTable();
+        updateSelectionStyles();
       }
     }
 
