@@ -307,7 +307,10 @@ fn update_tag_fields(tag: &mut Tag, tr: &TrackMetadata, new_picture: &Option<Pic
     if tr.comment.is_empty() { tag.remove_comment(); } else { tag.set_comment(tr.comment.clone()); }
 
     if remove_cover {
-        tag.remove_picture_type(PictureType::CoverFront);
+             while !tag.pictures().is_empty() {
+         tag.remove_picture(0);
+     }
+
     } else if let Some(ref pic) = new_picture {
         while !tag.pictures().is_empty() {
             tag.remove_picture(0);
@@ -393,6 +396,14 @@ fn save_tracks(
             } else {
                 tagged_file.primary_tag_type()
             };
+                        if remove_cover {
+                for t in tagged_file.tags_mut() {
+                    while !t.pictures().is_empty() {
+                        t.remove_picture(0);
+                    }
+                }
+            }
+
             if tagged_file.tag(tag_type).is_none() {
                 tagged_file.insert_tag(Tag::new(tag_type));
             }
