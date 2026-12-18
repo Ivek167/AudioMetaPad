@@ -397,12 +397,22 @@ fn save_tracks(
                 tagged_file.primary_tag_type()
             };
                         if remove_cover {
-                for t in tagged_file.tags_mut() {
-                    while !t.pictures().is_empty() {
-                        t.remove_picture(0);
+                for t_type in [
+                    TagType::Id3v2,
+                    TagType::Ape,
+                    TagType::VorbisComments,
+                    TagType::Mp4Ilst,
+                    TagType::RiffInfo,
+                    TagType::AiffText,
+                ] {
+                    if let Some(t) = tagged_file.tag_mut(t_type) {
+                        while !t.pictures().is_empty() {
+                            t.remove_picture(0);
+                        }
                     }
                 }
             }
+
 
             if tagged_file.tag(tag_type).is_none() {
                 tagged_file.insert_tag(Tag::new(tag_type));
