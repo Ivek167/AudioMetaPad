@@ -1,6 +1,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { getVersion } from "@tauri-apps/api/app";
 
 interface TrackMetadata {
   path: string;
@@ -60,6 +61,7 @@ function updateUIButtons() {
 
   $("btn-save").textContent = `💾 Save Changes (${modCount})`;
   ($("btn-save") as HTMLButtonElement).disabled = modCount === 0;
+  ($("btn-export-txt") as HTMLButtonElement).disabled = tracks.length === 0;
 
   $("btn-apply").textContent = `Apply to Selected (${selCount})`;
   const disableSel = selCount === 0;
@@ -393,10 +395,10 @@ async function searchMusicBrainz() {
   box.innerHTML = "Searching...";
 
   try {
-    const mbSearchUrl = "https://musicbrainz.org/ws/2/release/?query=" + query + "&fmt=json&limit=12";
-    const res = await fetch(mbSearchUrl, {
-      headers: { "User-Agent": "AudioMetaPad/0.1.0 (https://github.com)" }
-    });
+   const mbSearchUrl = "https://musicbrainz.org/ws/2/release/?query=" + query + "&fmt=json&limit=12";
+   const res = await fetch(mbSearchUrl, {
+   headers: { "User-Agent": "AudioMetaPad/0.1.0 (https://github.com)" }
+   });
     const data = await res.json();
     const releases = data.releases || [];
 
@@ -436,10 +438,10 @@ async function applyMusicBrainzRelease(releaseId: string) {
 
   setStatus("Fetching tracklist from MusicBrainz...");
   try {
-    const mbRelUrl = "https://musicbrainz.org/ws/2/release/" + releaseId + "?inc=recordings+artist-credits&fmt=json";
-    const res = await fetch(mbRelUrl, {
-      headers: { "User-Agent": "AudioMetaPad/0.1.0 (https://github.com)" }
-    });
+   const mbRelUrl = "https://musicbrainz.org/ws/2/release/" + releaseId + "?inc=recordings+artist-credits&fmt=json";
+   const res = await fetch(mbRelUrl, {
+   headers: { "User-Agent": "AudioMetaPad/0.1.0 (https://github.com)" }
+   });
     const rel = await res.json();
 
     const albumTitle = rel.title || "";
@@ -472,8 +474,9 @@ async function applyMusicBrainzRelease(releaseId: string) {
     if ($<HTMLInputElement>("chk-mb-cover").checked) {
       setStatus("Checking Cover Art Archive...");
       try {
-     const covUrl = "https://coverartarchive.org/release/" + releaseId + "/front-500";
-     const covRes = await fetch(covUrl);
+        const covBase = "https:" + "https://coverartarchive.org";
+        const covUrl = covBase + releaseId + "/front-500";
+        const covRes = await fetch(covUrl);
         if (covRes.ok) {
           const buf = await covRes.arrayBuffer();
           const isPng = (covRes.headers.get("content-type") || "").includes("png");
@@ -489,7 +492,6 @@ async function applyMusicBrainzRelease(releaseId: string) {
     }
 
     updateSelectionStyles();
-
     renderTable();
     setStatus(`Applied ${applied}/${sortedSel.length} tracks from MusicBrainz. Click Save Changes!`);
   } catch (err) {
@@ -652,6 +654,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+
   setupRenamePresets();
   $("inp-rename-pattern").addEventListener("input", renderRenamePreview);
   $("btn-do-rename").addEventListener("click", async () => {
@@ -703,6 +706,56 @@ window.addEventListener("DOMContentLoaded", () => {
     };
     picker.click();
   });
+
+
+  $("btn-export-txt").addEventListener("click", () => {
+    const listToExport =
+      selectedIndices.size > 0
+        ? Array.from(selectedIndices).sort((a, b) => a - b).map((i) => tracks[i])
+        : tracks;
+
+    if (listToExport.length === 0) return;
+
+    const pattern = $<HTMLInputElement>("inp-txt-pattern").value.trim() || "%track%. %artist% - %title%";
+    const lines = listToExport.map((tr, i) =>
+      pattern
+        .replace(/%artist%/g, tr.artist || "Unknown Artist")
+        .replace(/%title%/g, tr.title || tr.filename)
+        .replace(/%album%/g, tr.album || "Unknown Album")
+        .replace(/%albumartist%/g, tr.album_artist || "")
+        .replace(/%track%/g, tr.track || String(i + 1).padStart(2, "0"))
+        .replace(/%year%/g, tr.year || "")
+        .replace(/%genre%/g, tr.genre || "")
+    );
+
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "tracklist.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatus(`Exported ${listToExport.length} track(s) to tracklist.txt`);
+  });
+
+  getVersion().then((v) => {
+    $("about-version").textContent = `v${v}`;
+  }).catch(() => {});
+
+  $("btn-about").addEventListener("click", () => {
+    $("about-modal").style.display = "flex";
+  });
+
+  $("btn-close-about").addEventListener("click", () => {
+    $("about-modal").style.display = "none";
+  });
+
+  $("about-modal").addEventListener("click", (e) => {
+    if (e.target === $("about-modal")) {
+      $("about-modal").style.display = "none";
+    }
+  });
+
 
   $("btn-mb-search").addEventListener("click", searchMusicBrainz);
 
