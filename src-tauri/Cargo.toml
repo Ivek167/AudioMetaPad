@@ -25,7 +25,7 @@ base64 = "0.22"
 symphonia = { version = "0.5", features = ["all"] }
 ape-decoder = "0.3"
 image = "0.24"
-jpeg2k = { version = "0.7", features = ["image"] }
+jpeg2k = "0.7"
 [profile.release]
 opt-level = 3
 lto = true
