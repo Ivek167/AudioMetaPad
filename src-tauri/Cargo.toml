@@ -24,6 +24,8 @@ regex = "1"
 base64 = "0.22"
 symphonia = { version = "0.5", features = ["all"] }
 ape-decoder = "0.3"
+image = "0.25"
+jpeg2k = "0.7"
 [profile.release]
 opt-level = 3
 lto = true
