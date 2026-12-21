@@ -1,5 +1,6 @@
 mod audio_preview;
 use base64::{engine::general_purpose, Engine as _};
+use image::ImageFormat;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::id3::v2::Id3v2Tag;
@@ -484,6 +485,8 @@ pub fn run() {
             save_tracks,
             rename_tracks,
             save_temp_cover,
+            decode_image_for_editor,
+            save_edited_image,
             audio_preview::prepare_audio_preview
         ])
 
@@ -497,3 +500,35 @@ fn save_temp_cover(bytes: Vec<u8>, is_png: bool) -> Result<String, String> {
     fs::write(&temp_path, bytes).map_err(|e| e.to_string())?;
     Ok(temp_path.to_string_lossy().to_string())
 }
+#[tauri::command]
+fn decode_image_for_editor(path: String) -> Result<String, String> {
+    let p = Path::new(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+
+    let dyn_img = if ext == "jp2" || ext == "j2k" {
+        let jp2_img = jpeg2k::Image::from_file(p).map_err(|e| format!("JP2 error: {:?}", e))?;
+        jp2_img.try_into().map_err(|e| format!("JP2 convert error: {:?}", e))?
+    } else {
+        image::open(p).map_err(|e| format!("Image open error: {}", e))?
+    };
+
+    let mut png_bytes: Vec<u8> = Vec::new();
+    dyn_img
+        .write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+
+    let b64 = general_purpose::STANDARD.encode(&png_bytes);
+    Ok(format!("data:image/png;base64,{}", b64))
+}
+
+#[tauri::command]
+fn save_edited_image(base64_data: String, save_path: String, is_png: bool) -> Result<(), String> {
+    let clean_b64 = base64_data.split(',').last().unwrap_or(&base64_data);
+    let raw_bytes = general_purpose::STANDARD.decode(clean_b64).map_err(|e| e.to_string())?;
+
+    let img = image::load_from_memory(&raw_bytes).map_err(|e| e.to_string())?;
+    let format = if is_png { ImageFormat::Png } else { ImageFormat::Jpeg };
+
+    img.save_with_format(&save_path, format).map_err(|e| e.to_string())
+}
+
