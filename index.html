@@ -27,12 +27,13 @@
       <div class="workspace">
         <!-- Left Side Panel -->
         <div class="side-panel">
-          <div class="tabs">
+                    <div class="tabs" style="flex-wrap:wrap;">
             <button class="tab active" data-tab="edit">Tag Editor</button>
             <button class="tab" data-tab="rename">Rename</button>
             <button class="tab" data-tab="parse">Tag from File</button>
             <button class="tab" data-tab="batch">Batch Tools</button>
             <button class="tab" data-tab="online">🌐 Online</button>
+            <button class="tab" data-tab="cover">🎨 Cover</button>
           </div>
           <!-- TAB 1: Tag Editor -->
           <div id="tab-edit" class="panel-content">
@@ -156,10 +157,64 @@
             <div id="mb-results" class="preview-list" style="flex:1;max-height:none;">
               Select tracks in table, then click Search
             </div>
+          </div>           <!-- TAB 6: Cover Editor Controls -->
+          <div id="tab-cover" class="panel-content" style="display:none;">
+            <div class="form-row">
+              <button id="btn-ce-open" class="primary" style="flex:1;">📂 Open Image</button>
+              <button id="btn-ce-from-track" title="Load cover from selected track">🎵 Track Cover</button>
+            </div>
+
+            <hr style="border:0;border-top:1px solid var(--border);margin:8px 0;" />
+
+            <label>Selection (Lasso)</label>
+            <div class="form-row">
+              <button id="btn-ce-cutout" class="primary" style="flex:1;" disabled>✂️ Cut Out</button>
+              <button id="btn-ce-reset" disabled>↩️ Reset</button>
+            </div>
+
+            <hr style="border:0;border-top:1px solid var(--border);margin:8px 0;" />
+
+            <label>Resize Image</label>
+            <div class="form-row" style="margin-bottom:4px;">
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+                <input type="radio" name="ce-unit" value="px" checked /> Pixels (px)
+              </label>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+                <input type="radio" name="ce-unit" value="percent" /> Percent (%)
+              </label>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>Width</label>
+                <input type="number" id="inp-ce-width" min="1" value="500" />
+              </div>
+              <div class="form-group">
+                <label>Height</label>
+                <input type="number" id="inp-ce-height" min="1" value="500" />
+              </div>
+            </div>
+
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:4px 0 8px 0;">
+              <input type="checkbox" id="chk-ce-ratio" checked /> Lock Aspect Ratio
+            </label>
+            <button id="btn-ce-resize" disabled>📐 Apply Resize</button>
+
+            <hr style="border:0;border-top:1px solid var(--border);margin:8px 0;" />
+
+            <label>Save & Apply</label>
+            <div class="form-row">
+              <button id="btn-ce-save-jpg" class="success" style="flex:1;" disabled>💾 Save JPG</button>
+              <button id="btn-ce-save-png" class="success" style="flex:1;" disabled>💾 Save PNG</button>
+            </div>
+            <button id="btn-ce-apply-track" class="primary" style="margin-top:6px;" disabled>
+              ✅ Set as Track Cover
+            </button>
           </div>
+
         </div>
         <!-- Right Spreadsheet Table -->
-        <div class="table-container">
+        <div id="tracks-table-container" class="table-container">
           <table>
             <thead>
               <tr>
@@ -179,6 +234,18 @@
           </table>
         </div>
       </div>
+        <!-- Large Cover Editor Workspace -->
+        <div id="cover-editor-container" class="table-container" style="display:none;flex-direction:column;align-items:center;justify-content:center;padding:14px;">
+          <div id="ce-drop-zone" style="width:100%;height:100%;border:2px dashed var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;">
+            <span id="ce-placeholder" style="color:var(--text-muted);text-align:center;padding:12px;">
+              Drag & Drop image here (JPG, PNG, GIF, BMP, JP2) or click "Open Image"
+            </span>
+            <img id="ce-image" style="max-width:100%;max-height:100%;display:none;" />
+          </div>
+          <div id="ce-dimensions-info" style="margin-top:8px;font-size:12px;color:var(--text-muted);">
+            Dimensions: -
+          </div>
+        </div>
 
       <!-- Bottom Mini Player -->
       <div class="player-bar">
