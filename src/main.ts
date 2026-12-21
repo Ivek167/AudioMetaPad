@@ -2,6 +2,7 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getVersion } from "@tauri-apps/api/app";
+import { initCoverEditor, loadImageFileIntoEditor } from "./cover-editor";
 
 interface TrackMetadata {
   path: string;
@@ -553,16 +554,20 @@ async function playTrack(tr: TrackMetadata) {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".tab").forEach((btn) => {
+    document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
       btn.classList.add("active");
       const target = btn.getAttribute("data-tab");
-      ["edit", "rename", "parse", "batch", "online"].forEach((id) => {
+      ["edit", "rename", "parse", "batch", "online", "cover"].forEach((id) => {
         $(`tab-${id}`).style.display = id === target ? "flex" : "none";
       });
+      const isCover = target === "cover";
+      $("tracks-table-container").style.display = isCover ? "none" : "block";
+      $("cover-editor-container").style.display = isCover ? "flex" : "none";
     });
   });
+
 
   $("btn-theme").addEventListener("click", () => {
     darkMode = !darkMode;
@@ -851,8 +856,15 @@ window.addEventListener("DOMContentLoaded", () => {
     else if (event.payload.type === "drop") {
       $("app").classList.remove("drag-over");
       const droppedPaths = event.payload.paths;
-      if (droppedPaths && droppedPaths.length > 0) {
-        try {
+            if (droppedPaths && droppedPaths.length > 0) {
+        const isCoverTab = $("cover-editor-container").style.display === "flex";
+        const firstExt = droppedPaths[0].split(".").pop()?.toLowerCase() || "";
+        const imgExts = ["jpg", "jpeg", "png", "gif", "bmp", "jp2", "j2k"];
+        if (isCoverTab && imgExts.includes(firstExt)) {
+          await loadImageFileIntoEditor(droppedPaths[0], setStatus);
+          return;
+        }
+ try {
           setStatus("Loading dropped files/folders...");
           const recursive = $<HTMLInputElement>("chk-recursive").checked;
           const added = await invoke<TrackMetadata[]>("scan_paths", { paths: droppedPaths, recursive });
@@ -866,6 +878,38 @@ window.addEventListener("DOMContentLoaded", () => {
         }
       }
     }
+  });
+  initCoverEditor({
+    setStatus,
+    getSelectedTrackCover: () => {
+      const firstIdx = Array.from(selectedIndices)[0];
+      return firstIdx !== undefined ? tracks[firstIdx]?.cover_base64 || null : null;
+    },
+    applyCoverToSelectedTracks: async (base64Png: string) => {
+      if (selectedIndices.size === 0) {
+        setStatus("Select at least one track in the table first.");
+        return;
+      }
+      try {
+        const cleanB64 = base64Png.split(",")[1];
+        const binStr = atob(cleanB64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+
+        const savedPath = await invoke<string>("save_temp_cover", {
+          bytes: Array.from(bytes),
+          isPng: true,
+        });
+        newCoverPath = savedPath;
+        removeCover = false;
+        $("cover-preview").innerHTML = `<img src="${convertFileSrc(savedPath)}?t=${Date.now()}" alt="cover" />`;
+        selectedIndices.forEach((idx) => modifiedPaths.add(tracks[idx].path));
+        updateUIButtons();
+        setStatus(`Edited cover assigned to ${selectedIndices.size} track(s). Click Save Changes!`);
+      } catch (err) {
+        setStatus(`Apply Cover Error: ${err}`);
+      }
+    },
   });
 
   invoke<AppConfig>("load_config").then((cfg) => {
