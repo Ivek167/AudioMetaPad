@@ -508,33 +508,30 @@ fn decode_image_for_editor(path: String) -> Result<String, String> {
     let dyn_img: image::DynamicImage = if ext == "jp2" || ext == "j2k" {
         let jp2_img = jpeg2k::Image::from_file(p).map_err(|e| format!("JP2 error: {:?}", e))?;
         let data = jp2_img.get_pixels(None).map_err(|e| format!("JP2 pixels error: {:?}", e))?;
-        match data.data {
-            jpeg2k::ImageData::Rgb8(buf) => {
-                let img_buf = image::RgbImage::from_raw(data.width, data.height, buf)
-                    .ok_or("Invalid JP2 RGB8 buffer")?;
-                image::DynamicImage::ImageRgb8(img_buf)
-            }
-            jpeg2k::ImageData::Rgba8(buf) => {
-                let img_buf = image::RgbaImage::from_raw(data.width, data.height, buf)
-                    .ok_or("Invalid JP2 RGBA8 buffer")?;
-                image::DynamicImage::ImageRgba8(img_buf)
-            }
-            jpeg2k::ImageData::L8(buf) => {
-                let img_buf = image::GrayImage::from_raw(data.width, data.height, buf)
-                    .ok_or("Invalid JP2 L8 buffer")?;
+        let pixel_count = (data.width * data.height) as usize;
+        let channels = if pixel_count > 0 { data.data.len() / pixel_count } else { 0 };
+        match channels {
+            1 => {
+                let img_buf = image::GrayImage::from_raw(data.width, data.height, data.data)
+                    .ok_or("Invalid JP2 Gray buffer")?;
                 image::DynamicImage::ImageLuma8(img_buf)
             }
-            jpeg2k::ImageData::La8(buf) => {
-                let img_buf = image::GrayAlphaImage::from_raw(data.width, data.height, buf)
-                    .ok_or("Invalid JP2 LA8 buffer")?;
-                image::DynamicImage::ImageLumaA8(img_buf)
+            3 => {
+                let img_buf = image::RgbImage::from_raw(data.width, data.height, data.data)
+                    .ok_or("Invalid JP2 RGB buffer")?;
+                image::DynamicImage::ImageRgb8(img_buf)
             }
-            _ => return Err("Unsupported 16-bit JP2 format".to_string()),
+            4 => {
+                let img_buf = image::RgbaImage::from_raw(data.width, data.height, data.data)
+                    .ok_or("Invalid JP2 RGBA buffer")?;
+                image::DynamicImage::ImageRgba8(img_buf)
+            }
+            _ => return Err("Unsupported JP2 channel layout".to_string()),
         }
     } else {
         image::open(p).map_err(|e| format!("Image open error: {}", e))?
     };
-
+   
     let mut png_bytes: Vec<u8> = Vec::new();
     dyn_img
         .write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
