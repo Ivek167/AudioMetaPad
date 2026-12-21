@@ -507,7 +507,30 @@ fn decode_image_for_editor(path: String) -> Result<String, String> {
 
     let dyn_img: image::DynamicImage = if ext == "jp2" || ext == "j2k" {
         let jp2_img = jpeg2k::Image::from_file(p).map_err(|e| format!("JP2 error: {:?}", e))?;
-        jp2_img.try_into().map_err(|e| format!("JP2 convert error: {:?}", e))?
+        let data = jp2_img.get_pixels(None).map_err(|e| format!("JP2 pixels error: {:?}", e))?;
+        match data.data {
+            jpeg2k::ImageData::Rgb8(buf) => {
+                let img_buf = image::RgbImage::from_raw(data.width, data.height, buf)
+                    .ok_or("Invalid JP2 RGB8 buffer")?;
+                image::DynamicImage::ImageRgb8(img_buf)
+            }
+            jpeg2k::ImageData::Rgba8(buf) => {
+                let img_buf = image::RgbaImage::from_raw(data.width, data.height, buf)
+                    .ok_or("Invalid JP2 RGBA8 buffer")?;
+                image::DynamicImage::ImageRgba8(img_buf)
+            }
+            jpeg2k::ImageData::L8(buf) => {
+                let img_buf = image::GrayImage::from_raw(data.width, data.height, buf)
+                    .ok_or("Invalid JP2 L8 buffer")?;
+                image::DynamicImage::ImageLuma8(img_buf)
+            }
+            jpeg2k::ImageData::La8(buf) => {
+                let img_buf = image::GrayAlphaImage::from_raw(data.width, data.height, buf)
+                    .ok_or("Invalid JP2 LA8 buffer")?;
+                image::DynamicImage::ImageLumaA8(img_buf)
+            }
+            _ => return Err("Unsupported 16-bit JP2 format".to_string()),
+        }
     } else {
         image::open(p).map_err(|e| format!("Image open error: {}", e))?
     };
@@ -520,6 +543,7 @@ fn decode_image_for_editor(path: String) -> Result<String, String> {
     let b64 = general_purpose::STANDARD.encode(&png_bytes);
     Ok(format!("data:image/png;base64,{}", b64))
 }
+
 
 #[tauri::command]
 fn save_edited_image(base64_data: String, save_path: String, is_png: bool) -> Result<(), String> {
