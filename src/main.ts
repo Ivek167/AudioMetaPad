@@ -887,21 +887,23 @@ window.addEventListener("DOMContentLoaded", () => {
       const firstIdx = Array.from(selectedIndices)[0];
       return firstIdx !== undefined ? tracks[firstIdx]?.cover_base64 || null : null;
     },
-    applyCoverToSelectedTracks: async (base64Png: string) => {
+    applyCoverToSelectedTracks: async (base64Image: string) => {
       if (selectedIndices.size === 0) {
         setStatus("Select at least one track in the table first.");
         return;
       }
       try {
-        const cleanB64 = base64Png.split(",")[1];
+        const isPng = base64Image.startsWith("data:image/png");
+        const cleanB64 = base64Image.split(",")[1];
         const binStr = atob(cleanB64);
         const bytes = new Uint8Array(binStr.length);
         for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
 
         const savedPath = await invoke<string>("save_temp_cover", {
           bytes: Array.from(bytes),
-          isPng: true,
+          isPng: isPng,
         });
+
         newCoverPath = savedPath;
         removeCover = false;
         $("cover-preview").innerHTML = `<img src="${convertFileSrc(savedPath)}?t=${Date.now()}" alt="cover" />`;
