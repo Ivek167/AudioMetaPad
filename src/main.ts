@@ -563,10 +563,12 @@ window.addEventListener("DOMContentLoaded", () => {
         $(`tab-${id}`).style.display = id === target ? "flex" : "none";
       });
       const isCover = target === "cover";
+      document.querySelector(".workspace")?.classList.toggle("cover-mode", isCover);
       $("tracks-table-container").style.display = isCover ? "none" : "block";
       $("cover-editor-container").style.display = isCover ? "flex" : "none";
     });
   });
+
 
 
   $("btn-theme").addEventListener("click", () => {
