@@ -5,7 +5,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 export interface CoverEditorCallbacks {
   setStatus: (msg: string) => void;
   getSelectedTrackCover: () => string | null;
-  applyCoverToSelectedTracks: (base64Png: string) => Promise<void>;
+  applyCoverToSelectedTracks: (base64Image: string) => Promise<void>;
 }
 
 let cropper: Cropper | null = null;
@@ -13,6 +13,7 @@ let originalDataUrl: string | null = null;
 let currentWidth = 0;
 let currentHeight = 0;
 let aspectRatio = 1;
+let isSourcePng = false;
 
 const $ce = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -37,7 +38,6 @@ function updateDimensionsUI(w: number, h: number) {
 
   $ce("ce-dimensions-info").textContent = `Dimensions: ${currentWidth} x ${currentHeight} px`;
 }
-
 function setEditorButtonsEnabled(enabled: boolean) {
   [
     "btn-ce-cutout",
@@ -54,6 +54,7 @@ function setEditorButtonsEnabled(enabled: boolean) {
 function mountImage(dataUrl: string, isInitial = false) {
   if (isInitial) {
     originalDataUrl = dataUrl;
+    isSourcePng = dataUrl.startsWith("data:image/png");
   }
   const imgEl = $ce<HTMLImageElement>("ce-image");
   $ce("ce-placeholder").style.display = "none";
@@ -88,7 +89,6 @@ export async function loadImageFileIntoEditor(filePath: string, setStatus: (msg:
     setStatus(`Image Load Error: ${err}`);
   }
 }
-// --- KRAJ DIJELA 1 ---
 function getCurrentImageBase64(): string | null {
   const imgEl = $ce<HTMLImageElement>("ce-image");
   return imgEl && imgEl.src && imgEl.src.startsWith("data:") ? imgEl.src : null;
@@ -128,7 +128,8 @@ export function initCoverEditor(callbacks: CoverEditorCallbacks) {
     if (!cropper) return;
     const croppedCanvas = cropper.getCroppedCanvas();
     if (!croppedCanvas) return;
-    const dataUrl = croppedCanvas.toDataURL("image/png");
+    const mime = isSourcePng ? "image/png" : "image/jpeg";
+    const dataUrl = croppedCanvas.toDataURL(mime, 0.92);
     mountImage(dataUrl, false);
     callbacks.setStatus("Cropped selection applied.");
   });
@@ -139,7 +140,6 @@ export function initCoverEditor(callbacks: CoverEditorCallbacks) {
     mountImage(originalDataUrl, false);
     callbacks.setStatus("Image reset to original.");
   });
-// --- KRAJ DIJELA 2 ---
   // 5. Resize Inputs & Aspect Ratio Lock
   widthInp.addEventListener("input", () => {
     if (!lockChk.checked) return;
@@ -198,7 +198,8 @@ export function initCoverEditor(callbacks: CoverEditorCallbacks) {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(tempImg, 0, 0, targetW, targetH);
-      mountImage(canvas.toDataURL("image/png"), false);
+      const mime = isSourcePng ? "image/png" : "image/jpeg";
+      mountImage(canvas.toDataURL(mime, 0.92), false);
       callbacks.setStatus(`Resized to ${targetW} x ${targetH} px.`);
     };
     tempImg.src = base64;
@@ -233,5 +234,3 @@ export function initCoverEditor(callbacks: CoverEditorCallbacks) {
     await callbacks.applyCoverToSelectedTracks(base64);
   });
 }
-// --- KRAJ COVER-EDITOR.TS ---
-
