@@ -292,3 +292,18 @@ tr.modified td:first-child { border-left: 3px solid var(--modified); color: var(
   outline: none;
   border-color: var(--accent);
 }
+
+/* =========================================
+   LIGHT THEME SELECTED ROW FIX
+   ========================================= */
+.light-theme tbody tr.selected,
+.light-theme tr.selected,
+.light-theme tr.selected td {
+  background-color: var(--bg-selected) !important;
+  color: var(--text-main) !important;
+}
+
+.light-theme tr.selected.modified,
+.light-theme tr.selected.modified td {
+  color: #b45309 !important;
+}
