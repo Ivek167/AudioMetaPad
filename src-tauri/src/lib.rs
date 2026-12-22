@@ -502,17 +502,32 @@ fn save_temp_cover(bytes: Vec<u8>, is_png: bool) -> Result<String, String> {
 }
 #[tauri::command]
 fn decode_image_for_editor(path: String) -> Result<String, String> {
-    let dyn_img = image::open(Path::new(&path)).map_err(|e| format!("Image open error: {}", e))?;
+    let p = Path::new(&path);
+    let is_png = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("png"))
+        .unwrap_or(false);
 
-   
-    let mut png_bytes: Vec<u8> = Vec::new();
-    dyn_img
-        .write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
-        .map_err(|e| e.to_string())?;
+    let dyn_img = image::open(p).map_err(|e| format!("Image open error: {}", e))?;
+    let mut out_bytes: Vec<u8> = Vec::new();
 
-    let b64 = general_purpose::STANDARD.encode(&png_bytes);
-    Ok(format!("data:image/png;base64,{}", b64))
+    if is_png {
+        dyn_img
+            .write_to(&mut Cursor::new(&mut out_bytes), ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        let b64 = general_purpose::STANDARD.encode(&out_bytes);
+        Ok(format!("data:image/png;base64,{}", b64))
+    } else {
+        dyn_img
+            .to_rgb8()
+            .write_to(&mut Cursor::new(&mut out_bytes), ImageFormat::Jpeg)
+            .map_err(|e| e.to_string())?;
+        let b64 = general_purpose::STANDARD.encode(&out_bytes);
+        Ok(format!("data:image/jpeg;base64,{}", b64))
+    }
 }
+
 
 
 #[tauri::command]
@@ -525,4 +540,3 @@ fn save_edited_image(base64_data: String, save_path: String, is_png: bool) -> Re
 
     img.save_with_format(&save_path, format).map_err(|e| e.to_string())
 }
-
