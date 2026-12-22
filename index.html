@@ -23,11 +23,12 @@
           <button id="btn-theme">☀️ Light</button>
         </div>
       </div>
+
       <!-- Main Workspace -->
       <div class="workspace">
         <!-- Left Side Panel -->
         <div class="side-panel">
-                    <div class="tabs" style="flex-wrap:wrap;">
+          <div class="tabs" style="flex-wrap:wrap;">
             <button class="tab active" data-tab="edit">Tag Editor</button>
             <button class="tab" data-tab="rename">Rename</button>
             <button class="tab" data-tab="parse">Tag from File</button>
@@ -57,12 +58,12 @@
                 </div>
               </div>
             </div>
-
             <div class="form-row" style="margin-top:6px;">
               <button id="btn-apply" class="primary" style="flex:1;" disabled>Apply to Selected (0)</button>
               <button id="btn-autonum" disabled>🔢 Auto #</button>
             </div>
           </div>
+
           <!-- TAB 2: Rename -->
           <div id="tab-rename" class="panel-content" style="display:none;">
             <div class="form-group">
@@ -91,9 +92,7 @@
               Extracts tags directly from filenames of selected tracks. Remember to click Save Changes afterward.
             </p>
             <button id="btn-do-parse" class="primary" disabled>Generate Tags from Filenames</button>
-
             <hr style="border:0;border-top:1px solid var(--border);margin:10px 0;" />
-
             <div class="form-group">
               <label>Import / Export .txt File (Line Pattern)</label>
               <input type="text" id="inp-txt-pattern" value="%track%. %title%" autocomplete="off" />
@@ -102,14 +101,13 @@
               Applies lines from a .txt tracklist to selected tracks in order.
             </p>
             <button id="btn-import-txt" class="primary" disabled>📄 Import from .txt</button>
-
             <hr style="border:0;border-top:1px solid var(--border);margin:10px 0;" />
-
             <p style="font-size:11.5px;color:var(--text-muted);">
               Exports selected tracks (or all tracks if none selected) to a .txt file using the pattern above.
             </p>
             <button id="btn-export-txt" disabled>💾 Export to .txt</button>
           </div>
+
           <!-- TAB 4: Batch Tools -->
           <div id="tab-batch" class="panel-content" style="display:none;">
             <div class="form-group">
@@ -157,62 +155,55 @@
             <div id="mb-results" class="preview-list" style="flex:1;max-height:none;">
               Select tracks in table, then click Search
             </div>
-          </div>           <!-- TAB 6: Cover Editor Controls -->
-          <div id="tab-cover" class="panel-content" style="display:none;">
-            <div class="form-row">
-              <button id="btn-ce-open" class="primary" style="flex:1;">📂 Open Image</button>
-              <button id="btn-ce-from-track" title="Load cover from selected track">🎵 Track Cover</button>
-            </div>
-
-            <hr style="border:0;border-top:1px solid var(--border);margin:8px 0;" />
-
-            <label>Selection (Lasso)</label>
-            <div class="form-row">
-              <button id="btn-ce-cutout" class="primary" style="flex:1;" disabled>✂️ Cut Out</button>
-              <button id="btn-ce-reset" disabled>↩️ Reset</button>
-            </div>
-
-            <hr style="border:0;border-top:1px solid var(--border);margin:8px 0;" />
-
-            <label>Resize Image</label>
-            <div class="form-row" style="margin-bottom:4px;">
-              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
-                <input type="radio" name="ce-unit" value="px" checked /> Pixels (px)
-              </label>
-              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
-                <input type="radio" name="ce-unit" value="percent" /> Percent (%)
-              </label>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label>Width</label>
-                <input type="number" id="inp-ce-width" min="1" value="500" />
-              </div>
-              <div class="form-group">
-                <label>Height</label>
-                <input type="number" id="inp-ce-height" min="1" value="500" />
-              </div>
-            </div>
-
-            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:4px 0 8px 0;">
-              <input type="checkbox" id="chk-ce-ratio" checked /> Lock Aspect Ratio
-            </label>
-            <button id="btn-ce-resize" disabled>📐 Apply Resize</button>
-
-            <hr style="border:0;border-top:1px solid var(--border);margin:8px 0;" />
-
-            <label>Save & Apply</label>
-            <div class="form-row">
-              <button id="btn-ce-save-jpg" class="success" style="flex:1;" disabled>💾 Save JPG</button>
-              <button id="btn-ce-save-png" class="success" style="flex:1;" disabled>💾 Save PNG</button>
-            </div>
-            <button id="btn-ce-apply-track" class="primary" style="margin-top:6px;" disabled>
-              ✅ Set as Track Cover
-            </button>
           </div>
+          <!-- TAB 6: Cover Editor Controls -->
+          <div id="tab-cover" class="panel-content cover-toolbar-grid" style="display:none;">
+            <div class="ce-group">
+              <label class="ce-group-title">Source Image</label>
+              <div class="ce-group-row">
+                <button id="btn-ce-open" class="primary">📂 Open Image</button>
+                <button id="btn-ce-from-track" title="Load cover from selected track">🎵 Track Cover</button>
+              </div>
+            </div>
 
+            <div class="ce-group">
+              <label class="ce-group-title">Selection (Lasso)</label>
+              <div class="ce-group-row">
+                <button id="btn-ce-cutout" class="primary" disabled>✂️ Cut Out</button>
+                <button id="btn-ce-reset" disabled>↩️ Reset</button>
+              </div>
+            </div>
+
+            <div class="ce-group">
+              <label class="ce-group-title">Resize Image</label>
+              <div class="ce-group-row">
+                <div class="ce-units">
+                  <label><input type="radio" name="ce-unit" value="px" checked /> px</label>
+                  <label><input type="radio" name="ce-unit" value="percent" /> %</label>
+                </div>
+                <div class="ce-dims">
+                  <input type="number" id="inp-ce-width" min="1" value="500" title="Width" />
+                  <span>×</span>
+                  <input type="number" id="inp-ce-height" min="1" value="500" title="Height" />
+                </div>
+                <label class="ce-lock" title="Lock Aspect Ratio">
+                  <input type="checkbox" id="chk-ce-ratio" checked /> 🔒 Lock
+                </label>
+                <button id="btn-ce-resize" disabled>📐 Apply</button>
+              </div>
+            </div>
+
+            <div class="ce-group">
+              <label class="ce-group-title">Save & Apply</label>
+              <div class="ce-group-row">
+                <button id="btn-ce-save-jpg" class="success" disabled>💾 JPG</button>
+                <button id="btn-ce-save-png" class="success" disabled>💾 PNG</button>
+                <button id="btn-ce-apply-track" class="primary" disabled>✅ Set as Track Cover</button>
+              </div>
+            </div>
+          </div>
         </div>
+
         <!-- Right Spreadsheet Table -->
         <div id="tracks-table-container" class="table-container">
           <table>
@@ -233,7 +224,7 @@
             <tbody id="track-tbody"></tbody>
           </table>
         </div>
-      </div>
+
         <!-- Large Cover Editor Workspace -->
         <div id="cover-editor-container" class="table-container" style="display:none;flex-direction:column;align-items:center;justify-content:center;padding:14px;">
           <div id="ce-drop-zone" style="width:100%;height:100%;border:2px dashed var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;">
@@ -246,6 +237,7 @@
             Dimensions: -
           </div>
         </div>
+      </div>
 
       <!-- Bottom Mini Player -->
       <div class="player-bar">
