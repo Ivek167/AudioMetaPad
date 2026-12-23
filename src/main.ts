@@ -1,5 +1,5 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getVersion } from "@tauri-apps/api/app";
 import { initCoverEditor, loadImageFileIntoEditor } from "./cover-editor";
@@ -715,7 +715,7 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
 
-  $("btn-export-txt").addEventListener("click", () => {
+  $("btn-export-txt").addEventListener("click", async () => {
     const listToExport =
       selectedIndices.size > 0
         ? Array.from(selectedIndices).sort((a, b) => a - b).map((i) => tracks[i])
@@ -735,15 +735,25 @@ window.addEventListener("DOMContentLoaded", () => {
         .replace(/%genre%/g, tr.genre || "")
     );
 
-    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "tracklist.txt";
-    a.click();
-    URL.revokeObjectURL(url);
-    setStatus(`Exported ${listToExport.length} track(s) to tracklist.txt`);
+    try {
+      const filePath = await save({
+        defaultPath: "tracklist.txt",
+        filters: [{ name: "Text File", extensions: ["txt"] }],
+      });
+
+      if (!filePath) return;
+
+      await invoke("save_text_file", {
+        path: filePath,
+        content: lines.join("\n"),
+      });
+
+      setStatus(`Exported ${listToExport.length} track(s) to ${filePath}`);
+    } catch (err) {
+      setStatus(`Export Error: ${err}`);
+    }
   });
+
 
   getVersion().then((v) => {
     $("about-version").textContent = `v${v}`;
