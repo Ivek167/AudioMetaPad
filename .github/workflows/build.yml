@@ -11,14 +11,15 @@ jobs:
       contents: write
     strategy:
       fail-fast: false
-      matrix:
+     matrix:
         include:
           - platform: 'ubuntu-22.04'
             args: '--bundles deb,appimage'
           - platform: 'windows-latest'
             args: '--bundles nsis'
-          - platform: 'macos-latest'
-            args: '--bundles app'
+          # - platform: 'macos-latest'
+          #   args: '--bundles app'
+
 
     runs-on: ${{ matrix.platform }}
     steps:
