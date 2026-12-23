@@ -11,7 +11,7 @@ jobs:
       contents: write
     strategy:
       fail-fast: false
-     matrix:
+      matrix:
         include:
           - platform: 'ubuntu-22.04'
             args: '--bundles deb,appimage'
