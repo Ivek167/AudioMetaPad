@@ -305,6 +305,24 @@ tr.modified td:first-child { border-left: 3px solid var(--modified); color: var(
 }
 
 .light-theme tr.selected.modified,
+/* Tamno smeđa tablica u svijetloj temi */
+.light-theme .table-container,
+.light-theme table,
+.light-theme tbody tr {
+  background-color: #2b2118; /* Topla tamno smeđa (espresso) */
+  color: #f5ede0;            /* Mekani krem-bijeli tekst */
+}
+
+.light-theme tbody tr:hover {
+  background-color: #3d2f22; /* Malo svjetlija smeđa kod prelaska mišem */
+}
+
+.light-theme tbody tr.selected,
+.light-theme tbody tr.selected td {
+  background-color: var(--bg-selected); /* Tvoj svijetlo smeđi odabrani red */
+  color: var(--text-main);
+}
+
 .light-theme tr.selected.modified td {
   color: #b45309 !important;
 }
