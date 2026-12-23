@@ -13,16 +13,17 @@
 }
 
 .light-theme {
-  --bg-main: #f3f4f6;
-  --bg-panel: #ffffff;
-  --bg-hover: #f9fafb;
-  --bg-selected: #dbeafe;
-  --border: #d1d5db;
-  --text-main: #111827;
-  --text-muted: #6b7280;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
+  --bg-main: #ede2d0;       /* Glavna pozadina - ugodna topla svijetlo smeđa */
+  --bg-panel: #f5ede0;      /* Bočni panel i trake - mekani krem-bež kontrast */
+  --bg-hover: #e3d4bc;      /* Boja kod prelaska mišem */
+  --bg-selected: #d6c1a1;   /* Odabrani redak u tablici - toplo smeđa */
+  --border: #cbb89d;        /* Obrubi i linije */
+  --text-main: #2e241b;     /* Tamno smeđi tekst (puno ugodniji od crne) */
+  --text-muted: #6b5948;    /* Sekundarni tekst i oznake */
+  --accent: #9a5b25;        /* Toplo bakreno-smeđa za gumbe i aktivne tabove */
+  --accent-hover: #7c471a;  /* Tamnija smeđa kod prelaska mišem preko gumba */
 }
+
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
