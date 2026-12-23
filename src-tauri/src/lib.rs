@@ -487,6 +487,7 @@ pub fn run() {
             save_temp_cover,
             decode_image_for_editor,
             save_edited_image,
+            save_text_file,   
             audio_preview::prepare_audio_preview
         ])
 
@@ -539,4 +540,21 @@ fn save_edited_image(base64_data: String, save_path: String, is_png: bool) -> Re
     let format = if is_png { ImageFormat::Png } else { ImageFormat::Jpeg };
 
     img.save_with_format(&save_path, format).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn save_text_file(path: String, content: String) -> Result<String, String> {
+    let mut clean_path = if let Ok(url) = tauri::Url::parse(&path) {
+        url.to_file_path()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or(path)
+    } else {
+        path
+    };
+
+    if !clean_path.to_lowercase().ends_with(".txt") {
+        clean_path.push_str(".txt");
+    }
+
+    fs::write(&clean_path, content).map_err(|e| e.to_string())?;
+    Ok(clean_path)
 }
